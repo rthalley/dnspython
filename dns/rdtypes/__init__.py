@@ -22,6 +22,7 @@ __all__ = [
     "IN",
     "CH",
     "addressbase",
+    "delegbase",
     "dnskeybase",
     "dsbase",
     "euibase",
