@@ -14,6 +14,16 @@ What's New in dnspython
   ``ValueError`` or ``AssertionError``.  With ``python -O`` a step of zero was
   returned, and loading a zone file with it raised ``ValueError``.
 
+* ``dns.btreezone.ImmutableVersion.bounds()`` no longer returns a name beneath
+  a delegation point as the left bound.  Glue was skipped when looking for the
+  right bound but not for the left one, so for a query name whose canonical
+  predecessor is glue, e.g. ``sub-x.example.`` in a zone that delegates
+  ``sub.example.`` and has ``ns1.sub.example.`` glue, the left bound was an
+  occluded name rather than the delegation point.  A server using ``bounds()``
+  for on-the-fly denial of existence put that glue name in an NSEC record,
+  which discloses it and does not validate, as RFC 4035 section 2.3 gives NSEC
+  records only to names with authoritative data or a delegation NS RRset.
+
 * Add private and public key serialization to and from JWK files and BIND
   private key files via the ``Key`` class methods.
 

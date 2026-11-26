@@ -388,14 +388,16 @@ class Bounds:
 
     .. attribute:: left
 
-       The greatest name in the zone that is less than or equal to ``name``.
+       The greatest name in the zone that is less than or equal to ``name``,
+       ignoring names beneath a delegation point.
 
        :type: :py:class:`dns.name.Name`
 
     .. attribute:: right
 
-       The least name in the zone that is greater than ``name``, or ``None``
-       if ``name`` is greater than every name in the zone.
+       The least name in the zone that is greater than ``name``, ignoring
+       names beneath a delegation point, or ``None`` if ``name`` is greater
+       than every such name in the zone.
 
        :type: :py:class:`dns.name.Name` or ``None``
 
@@ -486,6 +488,9 @@ class ImmutableVersion(dns.zone.Version):
         The right bound of *name* is the least successor of *name*, or ``None`` if
         no name in the zone is greater than *name*.
 
+        Neither bound is ever a name beneath a delegation point, as such names are
+        not authoritative data of this zone.
+
         The closest encloser of *name* is *name* itself, if *name* is in the zone;
         otherwise it is the name with the largest number of labels in common with
         *name* that is in the zone, either explicitly or by the implied existence
@@ -514,8 +519,13 @@ class ImmutableVersion(dns.zone.Version):
             is_delegation = False
         c = cast(dns.btree.BTreeDict, self.nodes).cursor()
         c.seek(target, False)
-        left = c.prev()
-        assert left is not None
+        while True:
+            left = c.prev()
+            # The origin is never glue, so we always stop before running out
+            # of names.
+            assert left is not None
+            if not left.value().is_glue():
+                break
         c.next()  # skip over left
         while True:
             right = c.next()
