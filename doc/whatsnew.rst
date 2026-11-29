@@ -8,6 +8,24 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
+  malformed ``$GENERATE`` range.  A range with a second step, e.g.
+  ``1-5/2/3``, was read as ``1-2/3``, so a zone file using it silently
+  generated different records, and a missing number (``1-``, ``1-4/``), a step
+  of zero (``1-4/0``), or a step without a start-stop range (``1/4``) raised
+  ``ValueError`` or ``AssertionError``.  With ``python -O`` a step of zero was
+  returned, and loading a zone file with it raised ``ValueError``.
+
+* ``dns.btreezone.ImmutableVersion.bounds()`` no longer returns a name beneath
+  a delegation point as the left bound.  Glue was skipped when looking for the
+  right bound but not for the left one, so for a query name whose canonical
+  predecessor is glue, e.g. ``sub-x.example.`` in a zone that delegates
+  ``sub.example.`` and has ``ns1.sub.example.`` glue, the left bound was an
+  occluded name rather than the delegation point.  A server using ``bounds()``
+  for on-the-fly denial of existence put that glue name in an NSEC record,
+  which discloses it and does not validate, as RFC 4035 section 2.3 gives NSEC
+  records only to names with authoritative data or a delegation NS RRset.
+
 * Add private and public key serialization to and from JWK files and BIND
   private key files via the ``Key`` class methods.
 
@@ -20,6 +38,10 @@ What's New in dnspython
   rejected.  RFC 6605 section 4 and RFC 2536 section 2 fix the length of the
   key, but the extra octets were ignored, so such a DNSKEY, which has a
   different key tag than the real one, validated the real key's signatures.
+
+* RSA DNSKEY public keys with leading zero octets in the exponent or modulus,
+  or with a 3-octet exponent length prefix for an exponent of 255 octets or
+  fewer, are now rejected as required by RFC 3110 section 2.
 
 * HIP records now reject an empty HIT or an empty public key.  The
   presentation format (RFC 8005 section 6) separates the fields with
@@ -53,6 +75,15 @@ What's New in dnspython
   every DNSKEY, CERT, and RRSIG was.  A record received in a zone transfer
   could be written to a zone file that could not be read back.  KEY records
   are unchanged, as RFC 2535 allows a KEY with no key.
+
+* KEY records now reject a key that disagrees with the type flags: a NOKEY
+  record with key material, or a record of any other type with no key.  RFC
+  2535 section 3.1.2 says a NOKEY record stops after the algorithm octet, and
+  the text form (section 7.1) can only leave the key out when the type is
+  NOKEY, so ``from_text()`` already enforced this but the wire parser and the
+  constructor did not, and ``to_text()`` of such a record, e.g. one received in
+  a zone transfer, could not be read back.  A ``dns.exception.FormError`` is
+  now raised when such an rdata is read from the wire.
 
 * The text form of NSEC, NSEC3, and CSYNC type bitmaps now accepts ``TYPE0``
   and keeps it, so a record with the TYPE0 bit set, e.g. one received in a
