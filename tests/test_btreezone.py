@@ -238,6 +238,42 @@ def test_bounds_relative():
     do_test_bounds(True)
 
 
+glue_zone = """
+$ORIGIN example.
+$TTL 300
+@ soa foo bar 1 2 3 4 5
+@ ns ns1
+ns1 a 10.0.0.1
+d.p ns ns1.d.p
+ns1.d.p a 10.0.0.2
+z.p txt "z"
+"""
+
+
+@pytest.mark.parametrize("relativize", [True, False])
+def test_bounds_skips_glue(relativize):
+    # "d-x.p" sorts after the glue below the "d.p" delegation and before
+    # "z.p", so both bounds have to skip the glue.
+    z = cast(
+        dns.btreezone.Zone,
+        dns.zone.from_text(
+            glue_zone,
+            "example.",
+            relativize=relativize,
+            zone_factory=dns.btreezone.Zone,
+        ),
+    )
+    assert cast(Node, z.get_node("ns1.d.p")).is_glue()
+    with z.reader() as txn:
+        version = cast(dns.btreezone.ImmutableVersion, txn.version)
+        bounds = version.bounds("d-x.p.example.")
+    assert bounds.left == z._validate_name("d.p.example.")
+    assert bounds.right == z._validate_name("z.p.example.")
+    assert bounds.closest_encloser == z._validate_name("p.example.")
+    assert not bounds.is_equal
+    assert not bounds.is_delegation
+
+
 @pytest.mark.parametrize("relativize", [True, False])
 def test_incremental_write_to_empty_zone(relativize):
     zone = dns.btreezone.Zone("example.", relativize=relativize)
