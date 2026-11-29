@@ -6,6 +6,8 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Add `dnssec_tool.py` example tool for DNSSEC operations.
+
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
   malformed ``$GENERATE`` range.  A range with a second step, e.g.
   ``1-5/2/3``, was read as ``1-2/3``, so a zone file using it silently
