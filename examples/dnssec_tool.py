@@ -1,3 +1,12 @@
+"""
+DNSSEC Tool example tool
+
+This tool provides commands to sign DNS zones, convert keys between BIND and JWK formats,
+and generate DNSSEC-related records like DNSKEY, CDNSKEY, DS, and CDS.
+
+Requires the `typer` library for command-line interface functionality.
+"""
+
 import sys
 from pathlib import Path
 from typing import Annotated
@@ -19,7 +28,7 @@ from dns.rdtypes.ANY.NSEC3PARAM import NSEC3PARAM
 
 name_to_cls = {a.name.upper(): cls for ((a, _), cls) in algorithms.items()}
 
-app = typer.Typer(name="DNSSEC Toolbox")
+app = typer.Typer(name="DNSSEC Tool")
 
 
 def read_key(filename: Path) -> Key:

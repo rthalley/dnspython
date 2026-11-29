@@ -6,6 +6,8 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Add `dnssec_tool.py` example tool for DNSSEC operations.
+
 * Add private and public key serialization to and from JWK files and BIND
   private key files via the ``Key`` class methods.
 
