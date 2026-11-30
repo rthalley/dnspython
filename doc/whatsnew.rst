@@ -8,6 +8,11 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* The text form of NID and L64 records may now omit leading zeros in a group,
+  e.g. ``14:4fff:ff20:ee64``.  RFC 6742 gives the NodeID and Locator64 fields
+  the syntax used for AAAA records, only without ``::``, and BIND writes them
+  without leading zeros, but such a record was rejected.
+
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
   malformed ``$GENERATE`` range.  A range with a second step, e.g.
   ``1-5/2/3``, was read as ``1-2/3``, so a zone file using it silently

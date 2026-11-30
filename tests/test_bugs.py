@@ -146,6 +146,33 @@ class BugsTestCase(unittest.TestCase):
             )
             self.assertEqual(rd.to_wire(), rd2.to_wire())
 
+    def test_formatted_hex_without_leading_zeros(self):
+        # RFC 6742 gives NID and L64 ids the syntax of an IPv6 address, without
+        # "::", so leading zeros in a group may be omitted.  BIND writes them
+        # that way.
+        for rdtype in (dns.rdatatype.NID, dns.rdatatype.L64):
+            rd = dns.rdata.from_text(dns.rdataclass.IN, rdtype, "10 14:4fff:ff20:ee64")
+            rd2 = dns.rdata.from_text(
+                dns.rdataclass.IN, rdtype, "10 0014:4fff:ff20:ee64"
+            )
+            self.assertEqual(rd, rd2)
+            self.assertEqual(rd.to_wire(), rd2.to_wire())
+            rd3 = dns.rdata.from_text(dns.rdataclass.IN, rdtype, rd.to_text())
+            self.assertEqual(rd, rd3)
+            rd = dns.rdata.from_text(dns.rdataclass.IN, rdtype, "10 2001:db8:0:0")
+            self.assertEqual(rd.to_wire(), b"\x00\x0a\x20\x01\x0d\xb8" + bytes(4))
+            for bad in (
+                "10 14:4fff:ff20",
+                "10 14:4fff:ff20:ee64:1",
+                "10 14::ff20:ee64",
+                "10 14:4fff:ff20:",
+                "10 00014:4fff:ff20:ee64",
+                "10 2001:db8::",
+                "10 14-4fff-ff20-ee64",
+            ):
+                with self.assertRaises(dns.exception.SyntaxError):
+                    dns.rdata.from_text(dns.rdataclass.IN, rdtype, bad)
+
     def test_base64_rejects_non_alphabet(self):
         # base64.b64decode() silently discards characters outside the base64
         # alphabet, so a presentation form with junk in it used to be accepted
