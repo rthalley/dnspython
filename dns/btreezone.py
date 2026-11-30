@@ -542,9 +542,11 @@ class ImmutableVersion(dns.zone.Version):
                 len(origin),
             )
             right_key = None
-        closest_encloser = dns.name.Name(
-            name[-max(left_comparison[2], right_comparison[2]) :]
-        )
+        # Take the common labels from the front, as name[-0:] is the whole
+        # name and not the apex.  The count is zero when the zone is
+        # relativized and neither bound shares a label with the name.
+        nlabels = max(left_comparison[2], right_comparison[2])
+        closest_encloser = dns.name.Name(name[len(name) - nlabels :])
         return Bounds(
             name,
             left.key(),
