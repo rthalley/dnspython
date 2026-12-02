@@ -251,9 +251,17 @@ class Resolver(dns.resolver.BaseResolver):
         """
         try:
             expiration = time.time() + lifetime
+            # A cached SVCB answer belongs to the nameserver that returned it,
+            # so it must not be reused for a different nameserver (RFC 9462
+            # section 4.1).  Drop any cached designation before and after the
+            # lookup so each call queries the currently configured nameservers.
+            if self.cache is not None:
+                self.cache.flush(dns._ddr._svcb_cache_key)
             answer = await self.resolve(
                 dns._ddr._local_resolver_name, "svcb", lifetime=lifetime
             )
+            if self.cache is not None:
+                self.cache.flush(dns._ddr._svcb_cache_key)
             timeout = dns.query._remaining(expiration)
             nameservers = await dns._ddr._get_nameservers_async(answer, timeout)
             if len(nameservers) > 0:

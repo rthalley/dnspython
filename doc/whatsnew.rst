@@ -6,6 +6,15 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.resolver.Resolver.try_ddr()`` and
+  ``dns.asyncresolver.Resolver.try_ddr()`` no longer reuse a cached
+  ``_dns.resolver.arpa`` SVCB answer after the configured nameservers change.
+  The answer cache is keyed only by name, type, and class, so a second
+  ``try_ddr()`` call could reinstall the encrypted endpoint designated by the
+  previously configured resolver without querying the new one.  RFC 9462
+  section 4.1 forbids reusing a designation discovered through one resolver in
+  place of another, so the lookup now bypasses the answer cache.
+
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
