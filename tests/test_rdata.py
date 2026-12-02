@@ -993,7 +993,7 @@ class RdataTestCase(unittest.TestCase):
         # field and has no way to be written empty in the presentation format,
         # so to_text() of an empty one ended with a space and from_text() could
         # not read it back.  The types with an unknown digest, matching, or
-        # fingerprint type (and every CERT, DNSKEY, and RRSIG) have no length
+        # fingerprint type (and every CERT, DNSKEY, RRSIG, and SIG) have no length
         # check, so the wire parser used to accept the empty field.
         for rdtype, header in (
             (dns.rdatatype.DS, "00010dfe"),
@@ -1007,6 +1007,10 @@ class RdataTestCase(unittest.TestCase):
             (dns.rdatatype.SSHFP, "04fe"),
             (
                 dns.rdatatype.RRSIG,
+                "0001" "0d" "02" "00000e10" "5f5e1000" "5f5e0000" "0001" "00",
+            ),
+            (
+                dns.rdatatype.SIG,
                 "0001" "0d" "02" "00000e10" "5f5e1000" "5f5e0000" "0001" "00",
             ),
         ):

@@ -15,6 +15,7 @@
 # ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+import dns.exception
 import dns.immutable
 import dns.rdtypes.rrsigbase  # lgtm[py/import-and-import-from]
 
@@ -37,4 +38,7 @@ class SIG(dns.rdtypes.rrsigbase.RRSIGBase):
         header = parser.get_struct("!HBBIIIH")
         signer = parser.get_name(origin, True)  # allow decompression
         signature = parser.get_remaining()
+        # Not checked in __init__(), as dns.dnssec signs with an empty template.
+        if len(signature) == 0:
+            raise dns.exception.FormError("the signature must not be empty")
         return cls(rdclass, rdtype, *header, signer, signature)  # pyright: ignore
