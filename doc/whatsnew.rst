@@ -6,6 +6,15 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.name.Name`` now hashes its labels as a tuple instead of folding every
+  label byte into one accumulator with no separators.  The old hash ignored
+  label boundaries, so names like ``a.bc.`` and ``ab.c.``, or any two names
+  with the same concatenated lowercased label bytes, shared a hash value.
+  Those collisions are trivial to produce in bulk, and every ``dict`` or
+  ``set`` keyed by ``Name`` (the ``dns.message.Message`` RRset index, zone
+  nodes, the resolver cache) degrades to O(n) per lookup when the keys collide,
+  so parsing one crafted message or zone did O(n\ :sup:`2`) work.
+
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
