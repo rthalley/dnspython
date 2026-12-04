@@ -1,6 +1,7 @@
 # Copyright (C) Dnspython Contributors, see LICENSE for text of ISC license
 
 import asyncio
+import socket
 import sys
 
 import pytest
@@ -773,6 +774,49 @@ try:
 
 except ImportError:
     pass
+
+
+class _SendTimeoutRecorded(Exception):
+    pass
+
+
+class _RecordingStreamSocket:
+    type = socket.SOCK_STREAM
+
+    def __init__(self):
+        self.send_timeout = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def sendall(self, what, timeout):
+        self.send_timeout = timeout
+        raise _SendTimeoutRecorded
+
+
+class _RecordingBackend:
+    def __init__(self):
+        self.sock = _RecordingStreamSocket()
+
+    async def make_socket(self, *args):
+        return self.sock
+
+
+def test_async_inbound_xfr_tcp_send_timeout_is_relative():
+    backend = _RecordingBackend()
+    zone = dns.versioned.Zone("example")
+
+    async def run():
+        with pytest.raises(_SendTimeoutRecorded):
+            await dns.asyncquery.inbound_xfr(
+                "127.0.0.1", zone, lifetime=5, backend=backend
+            )
+
+    asyncio.run(run())
+    assert 0 <= backend.sock.send_timeout <= 5
 
 
 class UDPXFRNanoNameserver(Server):
