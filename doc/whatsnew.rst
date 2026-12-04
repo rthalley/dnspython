@@ -29,6 +29,15 @@ What's New in dnspython
 * Add private and public key serialization to and from JWK files and BIND
   private key files via the ``Key`` class methods.
 
+* WKS records with a trailing zero octet in the service bitmap, and ISDN
+  records with a zero-length subaddress, are now rejected when read from the
+  wire.  The presentation format of a WKS record lists the services whose bits
+  are set, so two such records could have the same text and different rdata,
+  and writing an RRset holding both with ``to_text()`` and reading it back
+  lost one of them.  An empty ISDN subaddress cannot be told apart from an
+  absent one, which ``to_wire()`` does not write, so ``from_wire()`` followed
+  by ``to_wire()`` rewrote the rdata.
+
 * ``dns.name.from_text()`` is faster.  A name without escapes is now split at
   its dots, instead of being read one byte at a time, so e.g.
   ``www.example.com.`` takes about half the time it did.  Names with escapes

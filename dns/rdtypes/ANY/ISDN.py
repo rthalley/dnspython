@@ -73,6 +73,11 @@ class ISDN(dns.rdata.Rdata):
         address = parser.get_counted_bytes()
         if parser.remaining() > 0:
             subaddress = parser.get_counted_bytes()
+            if len(subaddress) == 0:
+                # An empty subaddress cannot be told apart from an absent one,
+                # and to_wire() writes neither, so accepting it here would
+                # silently rewrite the rdata.
+                raise dns.exception.FormError("ISDN subaddress is empty")
         else:
             subaddress = b""
         return cls(rdclass, rdtype, address, subaddress)

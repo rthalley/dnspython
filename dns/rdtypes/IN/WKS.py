@@ -19,6 +19,7 @@ import socket
 import struct
 
 import dns._text_util
+import dns.exception
 import dns.immutable
 import dns.ipv4
 import dns.rdata
@@ -103,4 +104,10 @@ class WKS(dns.rdata.Rdata):
         address = parser.get_bytes(4)
         protocol = parser.get_uint8()
         bitmap = parser.get_remaining()
+        if len(bitmap) > 0 and bitmap[-1] == 0:
+            # The presentation format lists the services whose bits are set, so
+            # from_text() can only make a bitmap whose last octet is non-zero.
+            # Accepting a trailing zero octet here would mean two records with
+            # the same text and different rdata.
+            raise dns.exception.FormError("WKS bitmap has trailing zero octet")
         return cls(rdclass, rdtype, address, protocol, bitmap)
