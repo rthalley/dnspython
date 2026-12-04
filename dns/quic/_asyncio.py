@@ -207,8 +207,8 @@ class AsyncioQuicConnection(AsyncQuicConnection):
     def run(self):
         if self._closed:
             return
-        self._receiver_task = asyncio.Task(self._receiver())
-        self._sender_task = asyncio.Task(self._sender())
+        self._receiver_task = asyncio.create_task(self._receiver())
+        self._sender_task = asyncio.create_task(self._sender())
 
     async def make_stream(self, timeout=None):
         try:
