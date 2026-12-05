@@ -299,6 +299,14 @@ class Renderer:
         self._write_tsig(tsig, keyname)
         return ctx
 
+    def add_tsig_rrset(self, rrset: dns.rrset.RRset) -> None:
+        """Add an already-signed TSIG rrset to the additional section.
+
+        The owner name is not compressed if padding has been applied, as the
+        padding was computed using the uncompressed size of the TSIG."""
+
+        self._write_tsig(rrset[0], rrset.name)
+
     def _write_tsig(self, tsig, keyname):
         if self.was_padded:
             compress = None

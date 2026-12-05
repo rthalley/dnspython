@@ -8,6 +8,15 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* A padded, TSIG-signed message is now padded to the requested multiple.  The
+  padding is computed from the uncompressed size of the TSIG, but
+  ``dns.message.Message.to_wire()`` let the renderer compress the TSIG owner
+  name, so a message whose key name shares a suffix with a name already in the
+  message, e.g. the key ``axfr.example.`` in an ``example.`` zone transfer,
+  came out short of the multiple by the number of octets compression saved.
+  The size of such a message therefore varied with the query it carried, which
+  is what the padding of RFC 8467 exists to prevent.
+
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
   malformed ``$GENERATE`` range.  A range with a second step, e.g.
   ``1-5/2/3``, was read as ``1-2/3``, so a zone file using it silently
