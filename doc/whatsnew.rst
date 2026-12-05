@@ -8,6 +8,11 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* A LOC latitude beyond 90 degrees or longitude beyond 180 degrees, e.g.
+  ``90 0 1 N`` or a float latitude of ``90.5``, is now rejected.  Only the
+  degrees were checked, so such a record was accepted in text form, but
+  ``from_wire()`` rejected its wire form with ``FormError``.
+
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
   malformed ``$GENERATE`` range.  A range with a second step, e.g.
   ``1-5/2/3``, was read as ``1-2/3``, so a zone file using it silently

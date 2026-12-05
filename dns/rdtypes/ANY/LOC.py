@@ -150,6 +150,8 @@ def _check_coordinate_list(value, high):
         raise ValueError("bad milliseconds value")
     if value[4] != 1 and value[4] != -1:
         raise ValueError("bad hemisphere value")
+    if value[0] == high and (value[1] != 0 or value[2] != 0 or value[3] != 0):
+        raise ValueError(f"coordinate not in range [-{high}, {high}] degrees")
 
 
 @dns.immutable.immutable
