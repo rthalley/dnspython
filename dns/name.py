@@ -478,11 +478,14 @@ class Name:
         :rtype: int
         """
 
-        h = 0
-        for label in self.labels:
-            for c in label.lower():
-                h += (h << 3) + c
-        return h
+        # Hash the labels as a tuple so the label boundaries are part of the
+        # hash and names like "a.bc" and "ab.c" do not collide.  The old hash
+        # folded every label byte into one accumulator with no separators, so
+        # any two names with the same concatenated (lowercased) label bytes
+        # shared a hash value, which is trivial to force in bulk and turns any
+        # dict/set keyed by Name (the message index, zone nodes, the resolver
+        # cache) into O(n) lookups on crafted input.
+        return hash(tuple(label.lower() for label in self.labels))
 
     def fullcompare(self, other: "Name") -> tuple[NameRelation, int, int]:
         """Compare two names, returning a 3-tuple

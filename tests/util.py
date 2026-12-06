@@ -18,9 +18,12 @@
 import enum
 import functools
 import inspect
+import ipaddress
+import socket
 import os
 
 import dns.exception
+import dns.inet
 import dns.message
 import dns.name
 import dns.query
@@ -45,6 +48,19 @@ def check_networking(addresses):
             ok = False
             # We try UDP a few times in case we get unlucky and a packet is lost.
             for i in range(5):
+                # First just attempt a UDP connect, which will fail if we can't
+                # do the family at all.
+                af = dns.inet.af_for_address(address)
+                with socket.socket(af, socket.SOCK_DGRAM) as s:
+                    try:
+                        s.connect((address, 53))
+                        a = ipaddress.ip_address(s.getsockname()[0])
+                        status = a.is_global or (a.version == 4 and a.is_private)
+                        if not status:
+                            # We have a not-useful address
+                            break
+                    except Exception as e:
+                        break
                 # We don't check the answer other than make sure there is one.
                 try:
                     r = dns.query.udp(q, address, timeout=4)

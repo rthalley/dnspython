@@ -15,13 +15,14 @@
 # ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-import functools
 import time
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, cast
 
 import dns.dnssec
+import dns.dnssecalgs
+import dns.exception
 import dns.name
 import dns.rdata
 import dns.rdataclass
@@ -40,7 +41,6 @@ from .keys import test_dnskeys
 try:
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives.asymmetric import (
-        dsa,
         ec,
         ed448,
         ed25519,
@@ -48,6 +48,10 @@ try:
         rsa,
     )
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    if dns.dnssecalgs.include_deprecated_algorithms:
+        from cryptography.hazmat.primitives.asymmetric import dsa
+
 except ImportError:
     pass  # Cryptography ImportError already handled in dns.dnssec
 
@@ -819,14 +823,15 @@ class DNSSECValidatorTestCase(unittest.TestCase):
         self._assertMalformedRSADNSKEYFailsValidation(b"\x00\x03")
 
     def testAbsoluteRSAMD5Good(self):  # type: () -> None
-        dns.dnssec.validate(
-            rsamd5_ns,
-            rsamd5_ns_rrsig,
-            rsamd5_keys,
-            None,
-            rsamd5_when,
-            policy=dns.dnssec.allow_all_policy,
-        )
+        if dns.dnssecalgs.include_deprecated_algorithms:
+            dns.dnssec.validate(
+                rsamd5_ns,
+                rsamd5_ns_rrsig,
+                rsamd5_keys,
+                None,
+                rsamd5_when,
+                policy=dns.dnssec.allow_all_policy,
+            )
 
     def testAbsoluteRSAMD5GoodDeniedByPolicy(self):  # type: () -> None
         with self.assertRaises(dns.dnssec.ValidationFailure):
@@ -866,14 +871,15 @@ class DNSSECValidatorTestCase(unittest.TestCase):
         self.assertRaises(dns.dnssec.ValidationFailure, bad)
 
     def testAbsoluteDSAGood(self):  # type: () -> None
-        dns.dnssec.validate(
-            abs_dsa_soa,
-            abs_dsa_soa_rrsig,
-            abs_dsa_keys,
-            None,
-            when2,
-            policy=dns.dnssec.allow_all_policy,
-        )
+        if dns.dnssecalgs.include_deprecated_algorithms:
+            dns.dnssec.validate(
+                abs_dsa_soa,
+                abs_dsa_soa_rrsig,
+                abs_dsa_keys,
+                None,
+                when2,
+                policy=dns.dnssec.allow_all_policy,
+            )
 
     def testAbsoluteDSAGoodDeniedByPolicy(self):  # type: () -> None
         with self.assertRaises(dns.dnssec.ValidationFailure):
@@ -882,17 +888,19 @@ class DNSSECValidatorTestCase(unittest.TestCase):
             )
 
     def testAbsoluteDSABad(self):  # type: () -> None
-        def bad():  # type: () -> None
-            dns.dnssec.validate(
-                abs_other_dsa_soa,
-                abs_dsa_soa_rrsig,
-                abs_dsa_keys,
-                None,
-                when2,
-                policy=dns.dnssec.allow_all_policy,
-            )
+        if dns.dnssecalgs.include_deprecated_algorithms:
 
-        self.assertRaises(dns.dnssec.ValidationFailure, bad)
+            def bad():  # type: () -> None
+                dns.dnssec.validate(
+                    abs_other_dsa_soa,
+                    abs_dsa_soa_rrsig,
+                    abs_dsa_keys,
+                    None,
+                    when2,
+                    policy=dns.dnssec.allow_all_policy,
+                )
+
+            self.assertRaises(dns.dnssec.ValidationFailure, bad)
 
     def testAbsoluteECDSA256Good(self):  # type: () -> None
         dns.dnssec.validate(
@@ -1683,9 +1691,10 @@ class DNSSECMakeDNSKEYTestCase(unittest.TestCase):
         with self.assertRaises(dns.exception.AlgorithmKeyMismatch):
             dns.dnssec.make_dnskey("xyzzy", dns.dnssec.Algorithm.ED448)
 
-        key = dsa.generate_private_key(2048)
-        with self.assertRaises(ValueError):
-            dns.dnssec.make_dnskey(key.public_key(), dns.dnssec.Algorithm.DSA)
+        if dns.dnssecalgs.include_deprecated_algorithms:
+            key = dsa.generate_private_key(2048)
+            with self.assertRaises(ValueError):
+                dns.dnssec.make_dnskey(key.public_key(), dns.dnssec.Algorithm.DSA)
 
     def testMakeCDNSKEY(self):  # type: () -> None
         key = ed448.Ed448PrivateKey.generate()

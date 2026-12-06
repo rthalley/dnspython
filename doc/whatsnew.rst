@@ -15,7 +15,56 @@ What's New in dnspython
   section 4.1 forbids reusing a designation discovered through one resolver in
   place of another, so the lookup now bypasses the answer cache.
 
+* DSA has been deprecated since cryptography 47, and as of cryptography 51, attempting
+  to use it emits deprecation warnings.  To avoid DSA deprecation warnings in typical
+  dnspython use, dnspython no longer loads DNSSEC algorithms DSA, or
+  DSANSEC3SHA1 by default.  Additionally, RSAMD5 is not loaded as it has also been
+  deprecated a long time, though cryptography does not complain.  Cryptography will
+  remove DSA support in a future release, but until that time software that
+  wants to use dnspython for the testing or generation of deprecated DNSSEC algorithms
+  can call `dns.dnssecalgs.enable_deprecated_algorithms()`.  These changes only affect
+  the generation and validation of keys and signatures.
+
+* ``dns.name.Name`` now hashes its labels as a tuple instead of folding every
+  label byte into one accumulator with no separators.  The old hash ignored
+  label boundaries, so names like ``a.bc.`` and ``ab.c.``, or any two names
+  with the same concatenated lowercased label bytes, shared a hash value.
+  Those collisions are trivial to produce in bulk, and every ``dict`` or
+  ``set`` keyed by ``Name`` (the ``dns.message.Message`` RRset index, zone
+  nodes, the resolver cache) degrades to O(n) per lookup when the keys collide,
+  so parsing one crafted message or zone did O(n\ :sup:`2`) work.
+
+* DNS-over-HTTPS responses larger than the maximum DNS message size of 65535
+  octets are now rejected with ``dns.exception.TooBig``.  Previously the
+  whole response was buffered, both by httpx2 for HTTP/1.1 and HTTP/2 and by
+  dnspython's QUIC code for HTTP/3, so a server could exhaust memory by
+  sending an unbounded response.  The httpx2 response is now streamed and
+  reading stops once the limit is exceeded, and the QUIC stream stops
+  buffering data beyond the limit.  DNS-over-QUIC streams similarly no longer
+  buffer more than a maximal length-prefixed message.
+  Thanks to Ugur Celik (ucsurf) for discovering and reporting this issue.
+
+* Receiving on a DNS-over-QUIC or DNS-over-HTTP/3 stream no longer
+  occasionally times out when the response has arrived.  If the response
+  arrived between the receiver checking for it and starting to wait, the
+  wake-up was lost and the receiver waited until the timeout.  This could
+  happen with the synchronous API, and with the asyncio API on Python 3.11.
+
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
+
+* A padded, TSIG-signed message is now padded to the requested multiple.  The
+  padding is computed from the uncompressed size of the TSIG, but
+  ``dns.message.Message.to_wire()`` let the renderer compress the TSIG owner
+  name, so a message whose key name shares a suffix with a name already in the
+  message, e.g. the key ``axfr.example.`` in an ``example.`` zone transfer,
+  came out short of the multiple by the number of octets compression saved.
+  The size of such a message therefore varied with the query it carried, which
+  is what the padding of RFC 8467 exists to prevent.
+
+* The text form of NID and L64 records may now omit leading zeros in a group,
+  e.g. ``14:4fff:ff20:ee64``.  RFC 6742 gives the NodeID and Locator64 fields
+  the syntax used for AAAA records, only without ``::``, and BIND writes them
+  without leading zeros, but such a record was rejected.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
   malformed ``$GENERATE`` range.  A range with a second step, e.g.
@@ -34,6 +83,20 @@ What's New in dnspython
   for on-the-fly denial of existence put that glue name in an NSEC record,
   which discloses it and does not validate, as RFC 4035 section 2.3 gives NSEC
   records only to names with authoritative data or a delegation NS RRset.
+
+* ``dns.btreezone.ImmutableVersion.bounds()`` now returns the apex as the
+  closest encloser of a name that shares no label with either bound in a
+  relativized zone, which is the default for ``dns.zone.from_text()`` and
+  ``dns.zone.from_file()``.  The common labels were counted from the end of
+  the name, and a count of zero, which only happens for relative names,
+  selected the whole name instead of the empty one, so e.g. ``m.example.`` in
+  a zone whose bounds are ``b.example.`` and ``ns1.example.`` got itself as
+  its closest encloser.  A server using ``bounds()`` for on-the-fly denial of
+  existence would then prove the wrong thing: the closest encloser proof of
+  RFC 5155 section 7.2.1 asserts that the closest encloser exists, so a
+  nonexistent name was named as an existing one, and the next closer name and
+  the wildcard derived from it (RFC 4035 section 3.1.3.2) were below the query
+  name rather than below its parent.
 
 * Add private and public key serialization to and from JWK files and BIND
   private key files via the ``Key`` class methods.
