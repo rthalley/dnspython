@@ -581,6 +581,55 @@ class RdataTestCase(unittest.TestCase):
         with self.assertRaises(ValueError):
             WKS(dns.rdataclass.IN, dns.rdatatype.WKS, "10.0.0.1", 1, bytes(8193))
 
+    def test_WKS_trailing_zero_octet_wire(self):
+        # The text form lists the services whose bits are set, so a trailing
+        # zero octet in the bitmap is not written, and from_text() does not
+        # produce one.  The wire parser used to accept it, so two WKS records
+        # with the same text had different rdata: writing such an RRset with
+        # to_text() and reading it back lost one of its records.
+        wire = bytes.fromhex("0a000001" "06" "0800")
+        with self.assertRaises(dns.exception.FormError):
+            dns.rdata.from_wire(
+                dns.rdataclass.IN, dns.rdatatype.WKS, wire, 0, len(wire)
+            )
+        # A bitmap whose last octet is non-zero, or no bitmap at all, still
+        # round-trips over the wire and the text.
+        for hex in ("0a00000106" "08", "0a00000106"):
+            wire = bytes.fromhex(hex)
+            rd = dns.rdata.from_wire(
+                dns.rdataclass.IN, dns.rdatatype.WKS, wire, 0, len(wire)
+            )
+            self.assertEqual(rd.to_wire(), wire)
+            self.assertEqual(
+                dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.WKS, rd.to_text()),
+                rd,
+            )
+
+    def test_ISDN_empty_subaddress_wire(self):
+        # The subaddress is optional, and both from_text() and to_wire() treat
+        # an empty one as absent, so to_wire() does not write a zero-length
+        # subaddress.  The wire parser used to accept one, so from_wire()
+        # followed by to_wire() rewrote the rdata.
+        wire = bytes.fromhex("0430313233" "00")
+        with self.assertRaises(dns.exception.FormError):
+            dns.rdata.from_wire(
+                dns.rdataclass.IN, dns.rdatatype.ISDN, wire, 0, len(wire)
+            )
+        # An absent or non-empty subaddress still round-trips over the wire and
+        # the text.
+        for hex in ("0430313233", "0430313233" "023435"):
+            wire = bytes.fromhex(hex)
+            rd = dns.rdata.from_wire(
+                dns.rdataclass.IN, dns.rdatatype.ISDN, wire, 0, len(wire)
+            )
+            self.assertEqual(rd.to_wire(), wire)
+            self.assertEqual(
+                dns.rdata.from_text(
+                    dns.rdataclass.IN, dns.rdatatype.ISDN, rd.to_text()
+                ),
+                rd,
+            )
+
     def test_GPOS_float_converters(self):
         rd = dns.rdata.from_text("in", "gpos", "49 0 0")
         self.assertEqual(rd.float_latitude, 49.0)
