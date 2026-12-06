@@ -52,6 +52,11 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* A LOC latitude beyond 90 degrees or longitude beyond 180 degrees, e.g.
+  ``90 0 1 N`` or a float latitude of ``90.5``, is now rejected.  Only the
+  degrees were checked, so such a record was accepted in text form, but
+  ``from_wire()`` rejected its wire form with ``FormError``.
+
 * A padded, TSIG-signed message is now padded to the requested multiple.  The
   padding is computed from the uncompressed size of the TSIG, but
   ``dns.message.Message.to_wire()`` let the renderer compress the TSIG owner

@@ -454,6 +454,8 @@ class RdataTestCase(unittest.TestCase):
             "60 9 0.0001 N 24 39 0.000 E 10.00m 20m 2000m 20m",
             "60 9 0.000 Z 24 39 0.000 E 10.00m 20m 2000m 20m",
             "91 9 0.000 N 24 39 0.000 E 10.00m 20m 2000m 20m",
+            "90 0 0.001 N 24 39 0.000 E 10.00m 20m 2000m 20m",
+            "90 1 S 24 39 0.000 E 10.00m 20m 2000m 20m",
             "60 60 0.000 N 24 39 0.000 E 10.00m 20m 2000m 20m",
             "60 9 0.000 N 24 39 a.000 E 10.00m 20m 2000m 20m",
             "60 9 0.000 N 24 39 60.000 E 10.00m 20m 2000m 20m",
@@ -461,6 +463,8 @@ class RdataTestCase(unittest.TestCase):
             "60 9 0.000 N 24 39 0.0001 E 10.00m 20m 2000m 20m",
             "60 9 0.000 N 24 39 0.000 Z 10.00m 20m 2000m 20m",
             "60 9 0.000 N 181 39 0.000 E 10.00m 20m 2000m 20m",
+            "60 9 0.000 N 180 0 0.001 E 10.00m 20m 2000m 20m",
+            "60 9 0.000 N 180 0 1 W 10.00m 20m 2000m 20m",
             "60 9 0.000 N 24 60 0.000 E 10.00m 20m 2000m 20m",
             "60 9 0.000 N 24 39 0.000 E 10.00m 100000000m 2000m 20m",
             "60 9 0.000 N 24 39 0.000 E 10.00m 20m 100000000m 20m",
@@ -484,6 +488,16 @@ class RdataTestCase(unittest.TestCase):
         for loc in bad_locs:
             with self.assertRaises(dns.exception.SyntaxError):
                 dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.LOC, loc)
+
+    def test_LOC_coordinate_limits(self):
+        # 90 degrees of latitude and 180 degrees of longitude are the limits,
+        # which from_wire() enforces, so nothing beyond them may be created.
+        loc = dns.rdata.from_text("in", "loc", "90 0 0.000 S 180 0 0.000 W 0m")
+        wire = loc.to_wire()
+        self.assertEqual(dns.rdata.from_wire("in", "loc", wire, 0, len(wire)), loc)
+        for latitude, longitude in [(90.5, 0), (-90.5, 0), (0, 180.5), (0, -180.5)]:
+            with self.assertRaises(ValueError):
+                LOC(dns.rdataclass.IN, dns.rdatatype.LOC, latitude, longitude, 0)
 
     def test_LOC_text_meters_are_exact(self):
         # float("9.29") * 100 is 928.99..., which used to be truncated to 928
