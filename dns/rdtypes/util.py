@@ -273,18 +273,16 @@ def weighted_processing_order(iterable):
 
 
 def parse_formatted_hex(formatted, num_chunks, chunk_size, separator):
-    if len(formatted) != num_chunks * (chunk_size + 1) - 1:
+    chunks = formatted.split(separator)
+    if len(chunks) != num_chunks:
         raise ValueError("invalid formatted hex string")
     value = b""
-    for _ in range(num_chunks):
-        chunk = formatted[0:chunk_size]
+    for chunk in chunks:
+        # As in IPv6 addresses, leading zeros in a chunk may be omitted.
+        #
         # int() would also accept a sign, underscores, or surrounding
         # whitespace; the presentation format is hex digits only.
-        if not dns._text_util.is_ascii_digits(chunk, 16):
+        if len(chunk) > chunk_size or not dns._text_util.is_ascii_digits(chunk, 16):
             raise ValueError("invalid formatted hex string")
         value += int(chunk, 16).to_bytes(chunk_size // 2, "big")
-        formatted = formatted[chunk_size:]
-        if len(formatted) > 0 and formatted[0] != separator:
-            raise ValueError("invalid formatted hex string")
-        formatted = formatted[1:]
     return value
