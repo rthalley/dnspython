@@ -16,10 +16,12 @@
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 import asyncio
+import inspect
 import random
 import socket
 import time
 import unittest
+import unittest.mock
 
 import dns.asyncbackend
 import dns.asyncquery
@@ -177,6 +179,58 @@ class MiscQuery(unittest.TestCase):
         self.assertEqual(t, ("0.0.0.0", 53))
         t = dns.asyncquery._source_tuple(socket.AF_INET6, None, 53)
         self.assertEqual(t, ("::", 53))
+
+
+@unittest.skipIf(not dns.quic.have_quic, "aioquic not available")
+class AsyncioQuicTests(unittest.TestCase):
+    def test_doq_workers_use_task_factory(self):
+        self.check_task_factory()
+
+    def test_doq_connect_retries_after_task_factory_error(self):
+        for reject_at in (1, 2):
+            with self.subTest(reject_at=reject_at):
+                self.check_task_factory(reject_at)
+
+    def check_task_factory(self, reject_at=None):
+        coroutines = []
+        tasks = []
+
+        def task_factory(loop, coro, **kwargs):
+            coroutines.append(coro)
+            if len(coroutines) == reject_at:
+                self.addCleanup(coro.close)
+                raise RuntimeError("task factory rejected worker")
+            task = asyncio.Task(coro, loop=loop, **kwargs)
+            tasks.append(task)
+            return task
+
+        backend = dns.asyncbackend.get_backend("asyncio")
+        # Let the workers shut down without opening a UDP socket.
+        with (
+            unittest.mock.patch.object(backend, "make_socket", side_effect=OSError),
+            asyncio.Runner() as runner,
+        ):
+            # connect() can schedule work before the loop starts.
+            loop = runner.get_loop()
+            manager = dns.quic.AsyncioQuicManager()
+            loop.set_task_factory(task_factory)
+            try:
+                if reject_at is not None:
+                    with self.assertRaisesRegex(RuntimeError, "task factory rejected"):
+                        manager.connect("127.0.0.1")
+                    self.assertEqual(
+                        inspect.getcoroutinestate(coroutines[-1]), inspect.CORO_CLOSED
+                    )
+                previous = tasks.copy()
+                connection = manager.connect("127.0.0.1")
+            finally:
+                loop.set_task_factory(None)
+            runner.run(connection.close())
+            self.assertTrue(all(task.cancelled() for task in previous))
+            self.assertCountEqual(
+                tasks[len(previous) :],
+                [connection._sender_task, connection._receiver_task],
+            )
 
 
 @unittest.skipIf(not tests.util.is_internet_reachable(), "Internet not reachable")

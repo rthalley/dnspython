@@ -215,8 +215,20 @@ class AsyncioQuicConnection(AsyncQuicConnection):
     def run(self):
         if self._closed:
             return
-        self._receiver_task = asyncio.Task(self._receiver())
-        self._sender_task = asyncio.Task(self._sender())
+        worker = self._receiver()
+        try:
+            loop = asyncio.get_event_loop()
+            self._receiver_task = loop.create_task(worker)
+            worker = self._sender()
+            self._sender_task = loop.create_task(worker)
+        except BaseException:
+            # The loop did not take ownership of this coroutine.
+            worker.close()
+            if self._receiver_task is not None:
+                self._receiver_task.cancel()
+            if self._manager is not None:
+                self._manager.closed(self._address, self._port)
+            raise
 
     async def make_stream(self, timeout=None):
         try:
