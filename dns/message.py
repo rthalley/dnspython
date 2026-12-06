@@ -761,7 +761,11 @@ class Message:
                 self.tsig.add(new_tsig)
                 if multi:
                     self.tsig_ctx = ctx
-            r.add_rrset(dns.renderer.ADDITIONAL, self.tsig)
+            # Add the TSIG through add_tsig_rrset() rather than add_rrset() so
+            # that the owner name is not compressed when the message was padded,
+            # as _compute_tsig_reserve() estimated the TSIG with an uncompressed
+            # owner name.
+            r.add_tsig_rrset(self.tsig)
             r.write_header()
         wire = r.get_wire()
         self.wire = wire

@@ -43,6 +43,15 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* A padded, TSIG-signed message is now padded to the requested multiple.  The
+  padding is computed from the uncompressed size of the TSIG, but
+  ``dns.message.Message.to_wire()`` let the renderer compress the TSIG owner
+  name, so a message whose key name shares a suffix with a name already in the
+  message, e.g. the key ``axfr.example.`` in an ``example.`` zone transfer,
+  came out short of the multiple by the number of octets compression saved.
+  The size of such a message therefore varied with the query it carried, which
+  is what the padding of RFC 8467 exists to prevent.
+
 * The text form of NID and L64 records may now omit leading zeros in a group,
   e.g. ``14:4fff:ff20:ee64``.  RFC 6742 gives the NodeID and Locator64 fields
   the syntax used for AAAA records, only without ``::``, and BIND writes them
