@@ -13,6 +13,7 @@ import aioquic.quic.events  # pyright: ignore
 import dns.exception
 import dns.inet
 from dns.quic._common import (
+    MAX_MESSAGE_SIZE,
     QUIC_MAX_DATAGRAM,
     BaseQuicConnection,
     BaseQuicManager,
@@ -28,7 +29,11 @@ socket_factory = socket.socket
 class SyncQuicStream(BaseQuicStream):
     def __init__(self, connection, stream_id):
         super().__init__(connection, stream_id)
-        self._wake_up = threading.Condition()
+        # The wake-up event is cleared with self._lock held while checking
+        # whether we need to wait, and _add_input() sets it after adding input
+        # with self._lock held, so a wake-up cannot be lost between the check
+        # and the wait.
+        self._wake_up = threading.Event()
         self._lock = threading.Lock()
 
     def wait_for(self, amount, expiration):
@@ -36,22 +41,28 @@ class SyncQuicStream(BaseQuicStream):
             timeout = self._timeout_from_expiration(expiration)
             with self._lock:
                 if self._buffer.have(amount):
+                    self._expecting = 0
                     return
                 self._expecting = amount
-            with self._wake_up:
-                if not self._wake_up.wait(timeout):
-                    raise dns.exception.Timeout
-            self._expecting = 0
+                self._wake_up.clear()
+            if not self._wake_up.wait(timeout):
+                raise dns.exception.Timeout
 
-    def wait_for_end(self, expiration):
+    def wait_for_end(self, expiration, max_size=MAX_MESSAGE_SIZE):
+        """Wait until the end of the stream is seen.
+
+        Raises ``dns.exception.TooBig`` if more than *max_size* octets are
+        received; data beyond *max_size* is not buffered.  If *max_size* is
+        ``None``, the amount of data is not limited.
+        """
         while True:
             timeout = self._timeout_from_expiration(expiration)
             with self._lock:
-                if self._buffer.seen_end():
+                if self._check_end(max_size):
                     return
-            with self._wake_up:
-                if not self._wake_up.wait(timeout):
-                    raise dns.exception.Timeout
+                self._wake_up.clear()
+            if not self._wake_up.wait(timeout):
+                raise dns.exception.Timeout
 
     def receive(self, timeout=None):
         expiration = self._expiration_from_timeout(timeout)
@@ -72,9 +83,9 @@ class SyncQuicStream(BaseQuicStream):
         self._connection.write(self._stream_id, data, is_end)
 
     def _add_input(self, data, is_end):
-        if self._common_add_input(data, is_end):
-            with self._wake_up:
-                self._wake_up.notify()
+        with self._lock:
+            if self._common_add_input(data, is_end):
+                self._wake_up.set()
 
     def close(self):
         with self._lock:
@@ -85,8 +96,7 @@ class SyncQuicStream(BaseQuicStream):
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.close()
-        with self._wake_up:
-            self._wake_up.notify()
+        self._wake_up.set()
         return False
 
 

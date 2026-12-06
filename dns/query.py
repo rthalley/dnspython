@@ -412,6 +412,11 @@ def _maybe_get_resolver(
     return resolver
 
 
+#: The maximum size of a DNS message received over HTTPS; a larger response
+#: causes ``dns.exception.TooBig`` to be raised.
+MAX_HTTPS_SIZE = 65535
+
+
 class HTTPVersion(enum.IntEnum):
     """Which version of HTTP should be used?
 
@@ -426,6 +431,18 @@ class HTTPVersion(enum.IntEnum):
     H2 = 2
     HTTP_3 = 3
     H3 = 3
+
+
+def _read_https_content(response: Any, max_size: int = MAX_HTTPS_SIZE) -> bytes:
+    """Read the content of a streamed httpx2 response, raising
+    ``dns.exception.TooBig`` if it is longer than *max_size* octets.
+    """
+    content = bytearray()
+    for chunk in response.iter_bytes():
+        if len(content) + len(chunk) > max_size:
+            raise dns.exception.TooBig
+        content += chunk
+    return bytes(content)
 
 
 def https(
@@ -495,6 +512,8 @@ def https(
     :param http_version: Which HTTP version to use.
     :type http_version: :py:class:`dns.query.HTTPVersion`
     :rtype: :py:class:`dns.message.Message`
+    :raises dns.exception.TooBig: If the response is longer than
+        :py:data:`dns.query.MAX_HTTPS_SIZE` octets.
     """
 
     verify_filename = dns._file_util.as_filename(verify)
@@ -594,7 +613,8 @@ def https(
                     "content-length": str(len(wire)),
                 }
             )
-            response = session.post(
+            stream_cm = session.stream(
+                "POST",
                 url,
                 headers=headers,
                 content=wire,
@@ -604,23 +624,28 @@ def https(
         else:
             wire = base64.urlsafe_b64encode(wire).rstrip(b"=")
             twire = wire.decode()  # httpx2 does a repr() if we give it bytes
-            response = session.get(
+            stream_cm = session.stream(
+                "GET",
                 url,
                 headers=headers,
                 timeout=timeout,
                 params={"dns": twire},
                 extensions=extensions,
             )
+        # We stream the response so that we can stop reading if the server
+        # sends more than the maximum DNS message size.
+        with stream_cm as response:
+            content = _read_https_content(response)
 
     # see https://tools.ietf.org/html/rfc8484#section-4.2.1 for info about DoH
     # status codes
     if response.status_code < 200 or response.status_code > 299:
         raise ValueError(
             f"{where} responded with status code {response.status_code}"
-            f"\nResponse body: {response.content}"
+            f"\nResponse body: {content}"
         )
     r = dns.message.from_wire(
-        response.content,
+        content,
         keyring=q.keyring,
         request_mac=q.mac,
         one_rr_per_rrset=one_rr_per_rrset,

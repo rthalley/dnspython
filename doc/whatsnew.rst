@@ -6,6 +6,22 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DNS-over-HTTPS responses larger than the maximum DNS message size of 65535
+  octets are now rejected with ``dns.exception.TooBig``.  Previously the
+  whole response was buffered, both by httpx2 for HTTP/1.1 and HTTP/2 and by
+  dnspython's QUIC code for HTTP/3, so a server could exhaust memory by
+  sending an unbounded response.  The httpx2 response is now streamed and
+  reading stops once the limit is exceeded, and the QUIC stream stops
+  buffering data beyond the limit.  DNS-over-QUIC streams similarly no longer
+  buffer more than a maximal length-prefixed message.
+  Thanks to Ugur Celik (ucsurf) for discovering and reporting this issue.
+
+* Receiving on a DNS-over-QUIC or DNS-over-HTTP/3 stream no longer
+  occasionally times out when the response has arrived.  If the response
+  arrived between the receiver checking for it and starting to wait, the
+  wake-up was lost and the receiver waited until the timeout.  This could
+  happen with the synchronous API, and with the asyncio API on Python 3.11.
+
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every

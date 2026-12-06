@@ -40,6 +40,7 @@ import dns.tsig
 import dns.xfr
 from dns._asyncbackend import NullContext
 from dns.query import (
+    MAX_HTTPS_SIZE,
     BadResponse,
     HTTPVersion,
     NoDOH,
@@ -530,6 +531,18 @@ def _maybe_get_resolver(
     return resolver
 
 
+async def _read_https_content(response: Any, max_size: int = MAX_HTTPS_SIZE) -> bytes:
+    """Read the content of a streamed httpx2 response, raising
+    ``dns.exception.TooBig`` if it is longer than *max_size* octets.
+    """
+    content = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(content) + len(chunk) > max_size:
+            raise dns.exception.TooBig
+        content += chunk
+    return bytes(content)
+
+
 async def https(
     q: dns.message.Message,
     where: str,
@@ -666,37 +679,42 @@ async def https(
                     "content-length": str(len(wire)),
                 }
             )
-            response = await backend.wait_for(
-                the_client.post(  # pyright: ignore
-                    url,
-                    headers=headers,
-                    content=wire,
-                    extensions=extensions,
-                ),
-                timeout,
+            stream_cm = the_client.stream(  # pyright: ignore
+                "POST",
+                url,
+                headers=headers,
+                content=wire,
+                extensions=extensions,
             )
         else:
             wire = base64.urlsafe_b64encode(wire).rstrip(b"=")
             twire = wire.decode()  # httpx2 does a repr() if we give it bytes
-            response = await backend.wait_for(
-                the_client.get(  # pyright: ignore
-                    url,
-                    headers=headers,
-                    params={"dns": twire},
-                    extensions=extensions,
-                ),
-                timeout,
+            stream_cm = the_client.stream(  # pyright: ignore
+                "GET",
+                url,
+                headers=headers,
+                params={"dns": twire},
+                extensions=extensions,
             )
+
+        # We stream the response so that we can stop reading if the server
+        # sends more than the maximum DNS message size.
+        async def _request_and_read():
+            async with stream_cm as response:
+                content = await _read_https_content(response)
+            return response, content
+
+        response, content = await backend.wait_for(_request_and_read(), timeout)
 
     # see https://tools.ietf.org/html/rfc8484#section-4.2.1 for info about DoH
     # status codes
     if response.status_code < 200 or response.status_code > 299:
         raise ValueError(
             f"{where} responded with status code {response.status_code}"
-            f"\nResponse body: {response.content!r}"
+            f"\nResponse body: {content!r}"
         )
     r = dns.message.from_wire(
-        response.content,
+        content,
         keyring=q.keyring,
         request_mac=q.mac,
         one_rr_per_rrset=one_rr_per_rrset,
