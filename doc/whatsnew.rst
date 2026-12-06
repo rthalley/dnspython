@@ -6,6 +6,16 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DSA has been deprecated since cryptography 47, and as of cryptography 51, attempting
+  to use it emits deprecation warnings.  To avoid DSA deprecation warnings in typical
+  dnspython use, dnspython no longer loads DNSSEC algorithms DSA, or
+  DSANSEC3SHA1 by default.  Additionally, RSAMD5 is not loaded as it has also been
+  deprecated a long time, though cryptography does not complain.  Cryptography will
+  remove DSA support in a future release, but until that time software that
+  wants to use dnspython for the testing or generation of deprecated DNSSEC algorithms
+  can call `dns.dnssecalgs.enable_deprecated_algorithms()`.  These changes only affect
+  the generation and validation of keys and signatures.
+
 * ``dns.name.Name`` now hashes its labels as a tuple instead of folding every
   label byte into one accumulator with no separators.  The old hash ignored
   label boundaries, so names like ``a.bc.`` and ``ab.c.``, or any two names
@@ -14,7 +24,7 @@ What's New in dnspython
   ``set`` keyed by ``Name`` (the ``dns.message.Message`` RRset index, zone
   nodes, the resolver cache) degrades to O(n) per lookup when the keys collide,
   so parsing one crafted message or zone did O(n\ :sup:`2`) work.
-  
+
 * DNS-over-HTTPS responses larger than the maximum DNS message size of 65535
   octets are now rejected with ``dns.exception.TooBig``.  Previously the
   whole response was buffered, both by httpx2 for HTTP/1.1 and HTTP/2 and by

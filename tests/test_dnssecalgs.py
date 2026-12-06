@@ -39,12 +39,12 @@ from pathlib import Path
 import tempfile
 
 try:
+    from dns.dnssecalgs import include_deprecated_algorithms
     from dns.dnssecalgs import (
         get_algorithm_cls,
         get_algorithm_cls_from_dnskey,
         register_algorithm_cls,
     )
-    from dns.dnssecalgs.dsa import PrivateDSA, PrivateDSANSEC3SHA1, PublicDSA
     from dns.dnssecalgs.ecdsa import (
         PrivateECDSAP256SHA256,
         PrivateECDSAP384SHA384,
@@ -55,14 +55,18 @@ try:
     from dns.dnssecalgs.mldsa import PrivateMLDSA44, PublicMLDSA44
     from dns.dnssecalgs.rsa import (
         PrivateRSA,
-        PrivateRSAMD5,
         PrivateRSASHA1,
         PrivateRSASHA1NSEC3SHA1,
         PrivateRSASHA256,
         PrivateRSASHA512,
     )
+
+    if include_deprecated_algorithms:
+        from dns.dnssecalgs.dsa import PrivateDSA, PrivateDSANSEC3SHA1, PublicDSA
+        from dns.dnssecalgs.rsa import PrivateRSAMD5
     from dns.dnssecalgs.serialization import Key, _encode_name, _decode_name
 except ImportError:
+    include_deprecated_algorithms = False
     pass  # Cryptography ImportError already handled in dns.dnssec
 
 try:
@@ -121,18 +125,20 @@ class DNSSECAlgorithm(unittest.TestCase):
         _ = public_cls.from_pem(public_pem)
 
     def test_rsa(self):
-        self._test_dnssec_alg(PrivateRSAMD5, 2048)
+        if include_deprecated_algorithms:
+            self._test_dnssec_alg(PrivateRSAMD5, 2048)
         self._test_dnssec_alg(PrivateRSASHA1, 2048)
         self._test_dnssec_alg(PrivateRSASHA1NSEC3SHA1, 2048)
         self._test_dnssec_alg(PrivateRSASHA256, 2048)
         self._test_dnssec_alg(PrivateRSASHA512, 2048)
 
     def test_dsa(self):
-        self._test_dnssec_alg(PrivateDSA, 1024)
-        self._test_dnssec_alg(PrivateDSANSEC3SHA1, 1024)
-        with self.assertRaises(ValueError):
-            k = PrivateDSA.generate(2048)
-            k.sign(b"hello")
+        if include_deprecated_algorithms:
+            self._test_dnssec_alg(PrivateDSA, 1024)
+            self._test_dnssec_alg(PrivateDSANSEC3SHA1, 1024)
+            with self.assertRaises(ValueError):
+                k = PrivateDSA.generate(2048)
+                k.sign(b"hello")
 
     @unittest.skipUnless(have_deterministic, "deterministic ECDSA not available")
     def test_ecdsa(self):
@@ -160,11 +166,12 @@ class DNSSECAlgorithm(unittest.TestCase):
         )
 
     def test_truncated_dsa(self):
-        good = PrivateDSA.generate(1024).public_key().to_dnskey().key
-        for key_material in (good[:1], good[:21], good[:-1]):
-            dnskey = self._truncated_dnskey(Algorithm.DSA, key_material)
-            with self.assertRaises(ValueError):
-                PublicDSA.from_dnskey(dnskey)
+        if include_deprecated_algorithms:
+            good = PrivateDSA.generate(1024).public_key().to_dnskey().key
+            for key_material in (good[:1], good[:21], good[:-1]):
+                dnskey = self._truncated_dnskey(Algorithm.DSA, key_material)
+                with self.assertRaises(ValueError):
+                    PublicDSA.from_dnskey(dnskey)
 
     def test_truncated_rsa(self):
         public_cls = PrivateRSASHA256.public_cls
@@ -210,11 +217,12 @@ class DNSSECAlgorithm(unittest.TestCase):
                     public_cls.from_dnskey(dnskey)
 
     def test_padded_dsa(self):
-        good = PrivateDSA.generate(1024).public_key().to_dnskey().key
-        for key_material in (good + b"\x00", good + b"\x00\x01"):
-            dnskey = self._truncated_dnskey(Algorithm.DSA, key_material)
-            with self.assertRaises(ValueError):
-                PublicDSA.from_dnskey(dnskey)
+        if include_deprecated_algorithms:
+            good = PrivateDSA.generate(1024).public_key().to_dnskey().key
+            for key_material in (good + b"\x00", good + b"\x00\x01"):
+                dnskey = self._truncated_dnskey(Algorithm.DSA, key_material)
+                with self.assertRaises(ValueError):
+                    PublicDSA.from_dnskey(dnskey)
 
     @unittest.skipUnless(have_deterministic, "deterministic ECDSA not available")
     def test_padded_ecdsa(self):
@@ -245,18 +253,19 @@ class DNSSECAlgorithm(unittest.TestCase):
                 public_key.verify(bad, data)
 
     def test_dsa_signature_length(self):
-        private_key = PrivateDSA.generate(1024)
-        sig = private_key.sign(b"hello")
-        self._check_bad_signatures(
-            private_key,
-            sig,
-            (
-                sig[:21] + b"\x00" + sig[21:],
-                sig + b"\x00",
-                sig[:-1],
-                bytes([sig[0] ^ 1]) + sig[1:],
-            ),
-        )
+        if include_deprecated_algorithms:
+            private_key = PrivateDSA.generate(1024)
+            sig = private_key.sign(b"hello")
+            self._check_bad_signatures(
+                private_key,
+                sig,
+                (
+                    sig[:21] + b"\x00" + sig[21:],
+                    sig + b"\x00",
+                    sig[:-1],
+                    bytes([sig[0] ^ 1]) + sig[1:],
+                ),
+            )
 
     def test_ecdsa_curve_mismatch(self):
         private_key_p256 = PrivateECDSAP256SHA256.generate()
