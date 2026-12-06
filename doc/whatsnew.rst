@@ -6,6 +6,15 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.resolver.Resolver.try_ddr()`` and
+  ``dns.asyncresolver.Resolver.try_ddr()`` no longer reuse a cached
+  ``_dns.resolver.arpa`` SVCB answer after the configured nameservers change.
+  The answer cache is keyed only by name, type, and class, so a second
+  ``try_ddr()`` call could reinstall the encrypted endpoint designated by the
+  previously configured resolver without querying the new one.  RFC 9462
+  section 4.1 forbids reusing a designation discovered through one resolver in
+  place of another, so the lookup now bypasses the answer cache.
+
 * DSA has been deprecated since cryptography 47, and as of cryptography 51, attempting
   to use it emits deprecation warnings.  To avoid DSA deprecation warnings in typical
   dnspython use, dnspython no longer loads DNSSEC algorithms DSA, or

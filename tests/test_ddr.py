@@ -1,6 +1,7 @@
 # Copyright (C) Dnspython Contributors, see LICENSE for text of ISC license
 
 import asyncio
+import time
 import types
 
 import pytest
@@ -91,5 +92,83 @@ def test_basic_ddr_async():
             for nameserver in res.nameservers:
                 assert isinstance(nameserver, dns.nameserver.Nameserver)
                 assert nameserver.kind() != "Do53"
+
+    asyncio.run(run())
+
+
+def _stale_svcb_answer():
+    # A minimal stand-in for a previously cached SVCB answer that belongs to a
+    # nameserver the resolver is no longer configured to use.  ``expiration`` in
+    # the future keeps Cache.get() from treating it as expired, so a resolver
+    # that reuses the cache would serve it.
+    return types.SimpleNamespace(
+        rrset=None, response=None, expiration=time.time() + 3600
+    )
+
+
+def test_try_ddr_does_not_reuse_cached_svcb(monkeypatch):
+    # RFC 9462 section 4.1 forbids reusing a designation discovered through one
+    # unencrypted resolver for another, so try_ddr() must not serve its
+    # _dns.resolver.arpa lookup from the answer cache.
+    res = dns.resolver.Resolver(configure=False)
+    res.cache = dns.resolver.Cache()
+    res.cache.put(dns._ddr._svcb_cache_key, _stale_svcb_answer())
+
+    fresh = types.SimpleNamespace()
+    observed = {}
+
+    def fake_resolve(qname, rdtype, lifetime=None):
+        assert qname == dns._ddr._local_resolver_name
+        observed["cached_during_lookup"] = res.cache.get(dns._ddr._svcb_cache_key)
+        return fresh
+
+    monkeypatch.setattr(res, "resolve", fake_resolve)
+    monkeypatch.setattr(
+        dns._ddr,
+        "_get_nameservers_sync",
+        lambda answer, timeout: (
+            [dns.nameserver.Do53Nameserver("192.0.2.9")] if answer is fresh else []
+        ),
+    )
+
+    res.try_ddr()
+
+    # The stale cached answer was dropped before the lookup, so the lookup did
+    # not reuse it, and nothing is left cached under the DDR key afterwards.
+    assert observed["cached_during_lookup"] is None
+    assert res.cache.get(dns._ddr._svcb_cache_key) is None
+    # The nameservers come from the freshly resolved answer.
+    assert [ns.kind() for ns in res.nameservers] == ["Do53"]
+
+
+def test_try_ddr_async_does_not_reuse_cached_svcb(monkeypatch):
+    async def run():
+        res = dns.asyncresolver.Resolver(configure=False)
+        res.cache = dns.resolver.Cache()
+        res.cache.put(dns._ddr._svcb_cache_key, _stale_svcb_answer())
+
+        fresh = types.SimpleNamespace()
+        observed = {}
+
+        async def fake_resolve(qname, rdtype, lifetime=None):
+            assert qname == dns._ddr._local_resolver_name
+            observed["cached_during_lookup"] = res.cache.get(dns._ddr._svcb_cache_key)
+            return fresh
+
+        async def fake_get_nameservers_async(answer, timeout):
+            return (
+                [dns.nameserver.Do53Nameserver("192.0.2.9")] if answer is fresh else []
+            )
+
+        monkeypatch.setattr(res, "resolve", fake_resolve)
+        monkeypatch.setattr(
+            dns._ddr, "_get_nameservers_async", fake_get_nameservers_async
+        )
+
+        await res.try_ddr()
+
+        assert observed["cached_during_lookup"] is None
+        assert res.cache.get(dns._ddr._svcb_cache_key) is None
+        assert [ns.kind() for ns in res.nameservers] == ["Do53"]
 
     asyncio.run(run())
