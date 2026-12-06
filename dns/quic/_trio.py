@@ -13,6 +13,7 @@ import dns.exception
 import dns.inet
 from dns._asyncbackend import NullContext
 from dns.quic._common import (
+    MAX_MESSAGE_SIZE,
     QUIC_MAX_DATAGRAM,
     AsyncQuicConnection,
     AsyncQuicManager,
@@ -24,23 +25,33 @@ from dns.quic._common import (
 class TrioQuicStream(BaseQuicStream):
     def __init__(self, connection, stream_id):
         super().__init__(connection, stream_id)
-        self._wake_up = trio.Condition()
+        # A trio.Event cannot be cleared, so a new one is made while checking
+        # whether we need to wait, with no checkpoint in between, and
+        # _add_input() sets it after adding input, so a wake-up cannot be lost
+        # between the check and the wait.
+        self._wake_up = trio.Event()
 
     async def wait_for(self, amount):
         while True:
             if self._buffer.have(amount):
+                self._expecting = 0
                 return
             self._expecting = amount
-            async with self._wake_up:
-                await self._wake_up.wait()
-            self._expecting = 0
+            self._wake_up = trio.Event()
+            await self._wake_up.wait()
 
-    async def wait_for_end(self):
+    async def wait_for_end(self, max_size=MAX_MESSAGE_SIZE):
+        """Wait until the end of the stream is seen.
+
+        Raises ``dns.exception.TooBig`` if more than *max_size* octets are
+        received; data beyond *max_size* is not buffered.  If *max_size* is
+        ``None``, the amount of data is not limited.
+        """
         while True:
-            if self._buffer.seen_end():
+            if self._check_end(max_size):
                 return
-            async with self._wake_up:
-                await self._wake_up.wait()
+            self._wake_up = trio.Event()
+            await self._wake_up.wait()
 
     async def receive(self, timeout=None):
         if timeout is None:
@@ -64,8 +75,7 @@ class TrioQuicStream(BaseQuicStream):
 
     async def _add_input(self, data, is_end):
         if self._common_add_input(data, is_end):
-            async with self._wake_up:
-                self._wake_up.notify()
+            self._wake_up.set()
 
     async def close(self):
         self._close()
@@ -77,8 +87,7 @@ class TrioQuicStream(BaseQuicStream):
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         await self.close()
-        async with self._wake_up:
-            self._wake_up.notify()
+        self._wake_up.set()
         return False
 
 
