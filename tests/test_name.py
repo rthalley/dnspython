@@ -199,6 +199,25 @@ class NameTestCase(unittest.TestCase):
         n2 = dns.name.from_text("foo.com")
         self.assertEqual(hash(n1), hash(n2))
 
+    def testHashLabelBoundaries(self):
+        # The hash must take label boundaries into account: names with the
+        # same concatenated label bytes but different boundaries are distinct
+        # names and must not share a hash value.
+        n1 = dns.name.from_text("a.bc.example.")
+        n2 = dns.name.from_text("ab.c.example.")
+        self.assertNotEqual(n1, n2)
+        self.assertNotEqual(hash(n1), hash(n2))
+
+    def testHashDistinctForSplitLabels(self):
+        # Many distinct names built by splitting one byte string into labels
+        # in different ways must not all collapse to a single hash value.
+        base = b"a" * 12
+        names = set()
+        for i in range(1, len(base)):
+            names.add(dns.name.Name([base[:i], base[i:], b"example", b""]))
+        self.assertGreater(len(names), 1)
+        self.assertEqual(len({hash(n) for n in names}), len(names))
+
     def testCompare1(self):
         n1 = dns.name.from_text("a")
         n2 = dns.name.from_text("b")

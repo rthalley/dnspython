@@ -7,13 +7,14 @@ from dns.rdtypes.ANY.DNSKEY import DNSKEY
 
 # pyright: reportPossiblyUnboundVariable=false
 
+# for tests
+include_deprecated_algorithms = False
+
 if dns._features.have("dnssec"):
-    from dns.dnssecalgs.dsa import PrivateDSA, PrivateDSANSEC3SHA1
     from dns.dnssecalgs.ecdsa import PrivateECDSAP256SHA256, PrivateECDSAP384SHA384
     from dns.dnssecalgs.eddsa import PrivateED448, PrivateED25519
     from dns.dnssecalgs.mldsa import PrivateMLDSA44
     from dns.dnssecalgs.rsa import (
-        PrivateRSAMD5,
         PrivateRSASHA1,
         PrivateRSASHA1NSEC3SHA1,
         PrivateRSASHA256,
@@ -31,10 +32,7 @@ if _have_cryptography:
     # pylint: disable=possibly-used-before-assignment
     algorithms.update(
         {
-            (Algorithm.RSAMD5, None): PrivateRSAMD5,
-            (Algorithm.DSA, None): PrivateDSA,
             (Algorithm.RSASHA1, None): PrivateRSASHA1,
-            (Algorithm.DSANSEC3SHA1, None): PrivateDSANSEC3SHA1,
             (Algorithm.RSASHA1NSEC3SHA1, None): PrivateRSASHA1NSEC3SHA1,
             (Algorithm.RSASHA256, None): PrivateRSASHA256,
             (Algorithm.RSASHA512, None): PrivateRSASHA512,
@@ -45,6 +43,26 @@ if _have_cryptography:
             (Algorithm.MLDSA44, None): PrivateMLDSA44,
         }
     )
+
+
+def enable_deprecated_algorithms():
+    if _have_cryptography:
+        global include_deprecated_algorithms
+        include_deprecated_algorithms = True
+        from dns.dnssecalgs.dsa import PrivateDSA, PrivateDSANSEC3SHA1
+        from dns.dnssecalgs.rsa import PrivateRSAMD5
+
+        algorithms.update(
+            {
+                (Algorithm.RSAMD5, None): PrivateRSAMD5,
+                (Algorithm.DSA, None): PrivateDSA,
+                (Algorithm.DSANSEC3SHA1, None): PrivateDSANSEC3SHA1,
+            }
+        )
+
+
+if include_deprecated_algorithms:
+    enable_deprecated_algorithms()
 
 
 def get_algorithm_cls(

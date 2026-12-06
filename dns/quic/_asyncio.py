@@ -13,6 +13,7 @@ import dns.asyncbackend
 import dns.exception
 import dns.inet
 from dns.quic._common import (
+    MAX_MESSAGE_SIZE,
     QUIC_MAX_DATAGRAM,
     AsyncQuicConnection,
     AsyncQuicManager,
@@ -24,33 +25,40 @@ from dns.quic._common import (
 class AsyncioQuicStream(BaseQuicStream):
     def __init__(self, connection, stream_id):
         super().__init__(connection, stream_id)
-        self._wake_up = asyncio.Condition()
+        # The wake-up event is cleared while checking whether we need to wait,
+        # with no await in between, and _add_input() sets it after adding input,
+        # so a wake-up cannot be lost between the check and the wait.
+        self._wake_up = asyncio.Event()
 
-    async def _wait_for_wake_up(self):
-        async with self._wake_up:
-            await self._wake_up.wait()
+    async def _wait_for_wake_up(self, timeout):
+        try:
+            await asyncio.wait_for(self._wake_up.wait(), timeout)
+        except TimeoutError:
+            raise dns.exception.Timeout
 
     async def wait_for(self, amount, expiration):
         while True:
             timeout = self._timeout_from_expiration(expiration)
             if self._buffer.have(amount):
+                self._expecting = 0
                 return
             self._expecting = amount
-            try:
-                await asyncio.wait_for(self._wait_for_wake_up(), timeout)
-            except TimeoutError:
-                raise dns.exception.Timeout
-            self._expecting = 0
+            self._wake_up.clear()
+            await self._wait_for_wake_up(timeout)
 
-    async def wait_for_end(self, expiration):
+    async def wait_for_end(self, expiration, max_size=MAX_MESSAGE_SIZE):
+        """Wait until the end of the stream is seen.
+
+        Raises ``dns.exception.TooBig`` if more than *max_size* octets are
+        received; data beyond *max_size* is not buffered.  If *max_size* is
+        ``None``, the amount of data is not limited.
+        """
         while True:
             timeout = self._timeout_from_expiration(expiration)
-            if self._buffer.seen_end():
+            if self._check_end(max_size):
                 return
-            try:
-                await asyncio.wait_for(self._wait_for_wake_up(), timeout)
-            except TimeoutError:
-                raise dns.exception.Timeout
+            self._wake_up.clear()
+            await self._wait_for_wake_up(timeout)
 
     async def receive(self, timeout=None):
         expiration = self._expiration_from_timeout(timeout)
@@ -69,8 +77,7 @@ class AsyncioQuicStream(BaseQuicStream):
 
     async def _add_input(self, data, is_end):
         if self._common_add_input(data, is_end):
-            async with self._wake_up:
-                self._wake_up.notify()
+            self._wake_up.set()
 
     async def close(self):
         self._close()
@@ -82,8 +89,7 @@ class AsyncioQuicStream(BaseQuicStream):
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         await self.close()
-        async with self._wake_up:
-            self._wake_up.notify()
+        self._wake_up.set()
         return False
 
 
