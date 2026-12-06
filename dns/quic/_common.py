@@ -15,6 +15,7 @@ import aioquic.quic.connection  # pyright: ignore
 
 import dns._file_util
 import dns._tls_util
+import dns.exception
 import dns.inet
 
 QUIC_MAX_DATAGRAM = 2048
@@ -22,6 +23,11 @@ MAX_SESSION_TICKETS = 8
 # If we hit the max sessions limit we will delete this many of the oldest connections.
 # The value must be a integer > 0 and <= MAX_SESSION_TICKETS.
 SESSIONS_TO_DELETE = MAX_SESSION_TICKETS // 4
+# The default maximum size of a DNS message received over a stream.  Data beyond
+# this is not buffered, and the receive fails with dns.exception.TooBig.
+MAX_MESSAGE_SIZE = 65535
+# DoQ messages have a two-octet length prefix.
+_DOQ_MAX_BUFFER_SIZE = MAX_MESSAGE_SIZE + 2
 
 
 class UnexpectedEOF(Exception):
@@ -29,18 +35,46 @@ class UnexpectedEOF(Exception):
 
 
 class Buffer:
-    def __init__(self):
-        self._buffer = b""
+    def __init__(self, max_size: int | None = None):
+        self._buffer = bytearray()
         self._seen_end = False
+        self._max_size = max_size
+        self._too_big = False
 
     def put(self, data, is_end):
         if self._seen_end:
+            return
+        if (
+            self._max_size is not None
+            and len(self._buffer) + len(data) > self._max_size
+        ):
+            self._set_too_big()
             return
         self._buffer += data
         if is_end:
             self._seen_end = True
 
+    def _set_too_big(self):
+        # Discard what we have, and act as if we have seen the end, so that
+        # waiters are woken up and nothing more is buffered.
+        self._too_big = True
+        self._seen_end = True
+        self._buffer = bytearray()
+
+    def set_max_size(self, max_size: int | None):
+        """Set the maximum number of octets the buffer may hold.  If the buffer
+        already holds more than *max_size* octets, it becomes "too big".
+        """
+        self._max_size = max_size
+        if max_size is not None and len(self._buffer) > max_size:
+            self._set_too_big()
+
+    def too_big(self):
+        return self._too_big
+
     def have(self, amount):
+        if self._too_big:
+            raise dns.exception.TooBig
         if len(self._buffer) >= amount:
             return True
         if self._seen_end:
@@ -52,14 +86,16 @@ class Buffer:
 
     def get(self, amount):
         assert self.have(amount)
-        data = self._buffer[:amount]
-        self._buffer = self._buffer[amount:]
+        data = bytes(self._buffer[:amount])
+        del self._buffer[:amount]
         return data
 
     def get_all(self):
         assert self.seen_end()
-        data = self._buffer
-        self._buffer = b""
+        if self._too_big:
+            raise dns.exception.TooBig
+        data = bytes(self._buffer)
+        self._buffer = bytearray()
         return data
 
 
@@ -67,7 +103,7 @@ class BaseQuicStream:
     def __init__(self, connection, stream_id):
         self._connection = connection
         self._stream_id = stream_id
-        self._buffer = Buffer()
+        self._buffer = Buffer(_DOQ_MAX_BUFFER_SIZE)
         self._expecting = 0
         self._headers = None
         self._trailers = None
@@ -140,9 +176,17 @@ class BaseQuicStream:
         try:
             return (
                 self._expecting > 0 and self._buffer.have(self._expecting)
-            ) or self._buffer.seen_end
-        except UnexpectedEOF:
+            ) or self._buffer.seen_end()
+        except (UnexpectedEOF, dns.exception.TooBig):
             return True
+
+    def _check_end(self, max_size):
+        # Returns True if the end of the stream has been seen, raising
+        # dns.exception.TooBig if more than *max_size* octets were received.
+        self._buffer.set_max_size(max_size)
+        if self._buffer.too_big():
+            raise dns.exception.TooBig
+        return self._buffer.seen_end()
 
     def _close(self):
         self._connection.close_stream(self._stream_id)

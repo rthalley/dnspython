@@ -12,10 +12,22 @@ import dns.inet
 import dns.name
 import dns.nameserver
 import dns.query
+import dns.rdataclass
+import dns.rdatatype
 import dns.rdtypes.svcbbase
 
 # The special name of the local resolver when using DDR
 _local_resolver_name = dns.name.from_text("_dns.resolver.arpa")
+
+# The cache key that Resolver.resolve() uses for the DDR SVCB lookup.  A
+# designated resolver is only valid for the nameserver that returned it, so
+# try_ddr() must not serve or keep this lookup in the answer cache (RFC 9462
+# section 4.1).
+_svcb_cache_key = (
+    _local_resolver_name,
+    dns.rdatatype.SVCB,
+    dns.rdataclass.IN,
+)
 
 
 #

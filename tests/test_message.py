@@ -1037,6 +1037,21 @@ www.dnspython.org. 300 IN A 1.2.3.4
         self.assertIsNotNone(q2.tsig)
         self.assertEqual(q, q2)
 
+    def test_padding_with_compressible_tsig_keyname(self):
+        # The TSIG owner name shares a suffix with the question name, so it is
+        # a candidate for name compression, but the padding was computed from
+        # its uncompressed size.
+        keyring = dns.tsigkeyring.from_text(
+            {"keyname.www.example.": "NjHwPsMKjdN++dOfE5iAiQ=="}
+        )
+        q = dns.message.make_query("www.example", "a", use_edns=0, pad=128)
+        q.use_tsig(keyring)
+        w = q.to_wire()
+        self.assertEqual(len(w), 256)
+        q2 = dns.message.from_wire(w, keyring=keyring)
+        self.assertIsNotNone(q2.tsig)
+        self.assertEqual(q, q2)
+
     def test_response_padding(self):
         q = dns.message.make_query("www.example", "a", use_edns=0, pad=128)
         w = q.to_wire()
