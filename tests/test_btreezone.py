@@ -214,6 +214,11 @@ def do_test_bounds(relativize: bool):
                 False,
                 True,
             ),
+            # Neither bound shares a label with the name, so the closest
+            # encloser is the apex.
+            ("m.example.", "b.example.", "ns1.example.", "example.", False, False),
+            # Likewise, and there is no right bound.
+            ("zz.example.", "z.example.", None, "example.", False, False),
         ]
         for name, left, right, closest, is_equal, is_delegation in tests:
             name = z._validate_name(name)

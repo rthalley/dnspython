@@ -51,6 +51,20 @@ What's New in dnspython
   which discloses it and does not validate, as RFC 4035 section 2.3 gives NSEC
   records only to names with authoritative data or a delegation NS RRset.
 
+* ``dns.btreezone.ImmutableVersion.bounds()`` now returns the apex as the
+  closest encloser of a name that shares no label with either bound in a
+  relativized zone, which is the default for ``dns.zone.from_text()`` and
+  ``dns.zone.from_file()``.  The common labels were counted from the end of
+  the name, and a count of zero, which only happens for relative names,
+  selected the whole name instead of the empty one, so e.g. ``m.example.`` in
+  a zone whose bounds are ``b.example.`` and ``ns1.example.`` got itself as
+  its closest encloser.  A server using ``bounds()`` for on-the-fly denial of
+  existence would then prove the wrong thing: the closest encloser proof of
+  RFC 5155 section 7.2.1 asserts that the closest encloser exists, so a
+  nonexistent name was named as an existing one, and the next closer name and
+  the wildcard derived from it (RFC 4035 section 3.1.3.2) were below the query
+  name rather than below its parent.
+
 * Add private and public key serialization to and from JWK files and BIND
   private key files via the ``Key`` class methods.
 
