@@ -11,6 +11,7 @@ import dns.asyncbackend
 import dns.asyncquery
 import dns.message
 import dns.query
+import dns.quic
 import dns.rcode
 
 from .util import have_ipv4, have_ipv6, here
@@ -51,6 +52,21 @@ def test_basic_sync():
             r = dns.query.quic(q, address, port=port, verify=here("tls/ca.crt"))
             assert r.rcode() == dns.rcode.REFUSED
 
+
+
+@pytest.mark.skipif(not have_quic, reason="requires aioquic")
+def test_sync_close_releases_sockets():
+    q = dns.message.make_query("www.example.", "A")
+    address = addresses[0]
+    with Server(address=address) as server:
+        port = server.doq_address[1]
+        with dns.quic.SyncQuicManager(verify_mode=here("tls/ca.crt")) as manager:
+            connection = manager.connect(address, port)
+            r = dns.query.quic(q, address, port=port, connection=connection)
+            assert r.rcode() == dns.rcode.REFUSED
+    assert connection._socket.fileno() == -1
+    assert connection._send_wakeup.fileno() == -1
+    assert connection._receive_wakeup.fileno() == -1
 
 async def amain(address, port):
     q = dns.message.make_query("www.example.", "A")
