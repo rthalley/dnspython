@@ -573,7 +573,9 @@ class Reader:
                             )
                         )
                         self.current_file = open(filename, encoding="utf-8")
-                        self.tok = dns.tokenizer.Tokenizer(self.current_file, filename)
+                        self.tok = dns.tokenizer.Tokenizer(
+                            self.current_file, filename, self.tok.idna_codec
+                        )
                         self.current_origin = new_origin
                     elif c == "$GENERATE":
                         self._generate_line()
