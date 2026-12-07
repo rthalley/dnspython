@@ -525,7 +525,13 @@ def _validate_and_define(params, key, value):
         value = cls.from_value(value)
     else:
         if force_generic:
-            value = cls.from_wire_parser(dns.wire.Parser(_unescape(value)))
+            # The decoded value is the wire format of the parameter (RFC 9460
+            # Section 2.1), so, as in from_wire_parser(), it must be consumed
+            # completely.
+            parser = dns.wire.Parser(_unescape(value))
+            value = cls.from_wire_parser(parser)
+            if parser.remaining() != 0:
+                raise SyntaxError("trailing data in value")
         else:
             value = cls.from_value(value)
     params[key] = value
