@@ -32,7 +32,9 @@ import dns.asyncresolver
 import dns.e164
 import dns.message
 import dns.name
+import dns.nameserver
 import dns.quic
+import dns.rcode
 import dns.rdataclass
 import dns.rdatatype
 import dns.resolver
@@ -1380,3 +1382,104 @@ def testAsyncHelpfulNXDOMAIN():
 
         dns.asyncbackend.set_default_backend("asyncio")
         assert asyncio.run(run()) == dns.name.from_text("example.")
+
+
+class FastServfailNameserver(dns.nameserver.Nameserver):
+    # Answers SERVFAIL after a 10ms round trip on a FakeTime clock.
+    def __init__(self, clock):
+        super().__init__()
+        self.clock = clock
+
+    def __str__(self):
+        return "FastServfail"
+
+    def kind(self):
+        return "FastServfail"
+
+    def is_always_max_size(self):
+        return False
+
+    def answer_nameserver(self):
+        return "192.0.2.1"
+
+    def answer_port(self):
+        return 53
+
+    def _servfail(self, request):
+        self.clock.sleep(0.01)
+        response = dns.message.make_response(request)
+        response.set_rcode(dns.rcode.SERVFAIL)
+        return response
+
+    def query(
+        self,
+        request,
+        timeout,
+        source,
+        source_port,
+        max_size,
+        one_rr_per_rrset=False,
+        ignore_trailing=False,
+    ):
+        return self._servfail(request)
+
+    async def async_query(
+        self,
+        request,
+        timeout,
+        source,
+        source_port,
+        max_size,
+        backend,
+        one_rr_per_rrset=False,
+        ignore_trailing=False,
+    ):
+        return self._servfail(request)
+
+
+# With retry_servfail, the resolver backs off 0.1, 0.2, 0.4 and 0.8 seconds
+# between rounds; a 0.8 second sleep started at 0.74 would end at 1.54,
+# past a lifetime of 1 second.
+
+
+def testResolverBackoffStaysWithinLifetime(monkeypatch):
+    clock = FakeTime(now=0.0)
+    wakeups = []
+
+    def sleep(seconds):
+        clock.sleep(seconds)
+        wakeups.append(clock.now)
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    with clock:
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = [FastServfailNameserver(clock)]
+        res.retry_servfail = True
+        with pytest.raises(dns.resolver.LifetimeTimeout):
+            res.resolve("www.dnspython.org.", lifetime=1.0)
+    assert len(wakeups) >= 3
+    assert max(wakeups) <= 1.0 + 1e-9
+
+
+def testAsyncResolverBackoffStaysWithinLifetime(monkeypatch):
+    clock = FakeTime(now=0.0)
+    wakeups = []
+    backend = dns.asyncbackend.get_backend("asyncio")
+
+    async def sleep(seconds):
+        clock.sleep(seconds)
+        wakeups.append(clock.now)
+
+    monkeypatch.setattr(backend, "sleep", sleep)
+    res = dns.asyncresolver.Resolver(configure=False)
+    res.nameservers = [FastServfailNameserver(clock)]
+    res.retry_servfail = True
+
+    async def run():
+        return await res.resolve("www.dnspython.org.", lifetime=1.0, backend=backend)
+
+    with clock:
+        with pytest.raises(dns.resolver.LifetimeTimeout):
+            asyncio.run(run())
+    assert len(wakeups) >= 3
+    assert max(wakeups) <= 1.0 + 1e-9

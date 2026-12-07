@@ -6,6 +6,13 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.resolver.Resolver.resolve()`` and
+  ``dns.asyncresolver.Resolver.resolve()`` no longer sleep past the lifetime
+  between passes over the nameservers.  The backoff between passes, up to
+  2 seconds, is now capped at the lifetime that is left, so
+  ``LifetimeTimeout`` is raised when the lifetime ends rather than up to
+  2 seconds later.
+
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
   LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).

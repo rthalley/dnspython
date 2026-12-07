@@ -88,7 +88,11 @@ class Resolver(dns.resolver.BaseResolver):
             while not done:
                 nameserver, tcp, backoff = resolution.next_nameserver()
                 if backoff:
-                    await backend.sleep(backoff)
+                    await backend.sleep(
+                        self._compute_backoff(
+                            start, lifetime, resolution.errors, backoff
+                        )
+                    )
                 request.set_random_id()
                 timeout = self._compute_timeout(start, lifetime, resolution.errors)
                 try:
