@@ -39,6 +39,24 @@ def test_svcb_all_transports_extracted():
     assert set(kinds) == {"DoH", "DoT", "DoQ"}
 
 
+def test_svcb_default_port_per_transport():
+    # Without a port key, each transport in the record uses its own default
+    # port (RFC 9461): 443 for DoH, 853 for DoT and DoQ.
+    rrset = dns.rrset.from_text(
+        "_dns.resolver.arpa.",
+        7200,
+        "IN",
+        "SVCB",
+        '1 r.example.net. alpn="dot,h2,doq" dohpath="/dns-query{?dns}"',
+    )
+    answer = types.SimpleNamespace(nameserver="192.0.2.1", rrset=rrset)
+    infos = dns._ddr._extract_nameservers_from_svcb(answer)
+    by_kind = {ns.kind(): ns for info in infos for ns in info.nameservers}
+    assert by_kind["DoH"].url == "https://r.example.net:443/dns-query"
+    assert by_kind["DoT"].port == 853
+    assert by_kind["DoQ"].port == 853
+
+
 def _ddr_check_certificate(bootstrap_address, san_ip):
     info = dns._ddr._SVCBInfo(bootstrap_address, 853, "dns.example", [])
     cert = {"subjectAltName": (("DNS", "dns.example"), ("IP Address", san_ip))}
