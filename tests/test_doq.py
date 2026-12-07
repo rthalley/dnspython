@@ -53,7 +53,6 @@ def test_basic_sync():
             assert r.rcode() == dns.rcode.REFUSED
 
 
-
 @pytest.mark.skipif(not have_quic, reason="requires aioquic")
 def test_sync_close_releases_sockets():
     q = dns.message.make_query("www.example.", "A")
@@ -67,6 +66,25 @@ def test_sync_close_releases_sockets():
     assert connection._socket.fileno() == -1
     assert connection._send_wakeup.fileno() == -1
     assert connection._receive_wakeup.fileno() == -1
+
+
+@pytest.mark.skipif(not have_quic, reason="requires aioquic")
+def test_sync_close_without_worker_releases_sockets():
+    import aioquic.quic.configuration
+    import aioquic.quic.connection
+
+    from dns.quic._sync import SyncQuicConnection
+
+    quic = aioquic.quic.connection.QuicConnection(
+        configuration=aioquic.quic.configuration.QuicConfiguration(is_client=True)
+    )
+    connection = SyncQuicConnection(quic, "127.0.0.1", 853, None, 0, None)
+    connection.close()
+    connection.close()
+    assert connection._socket.fileno() == -1
+    assert connection._send_wakeup.fileno() == -1
+    assert connection._receive_wakeup.fileno() == -1
+
 
 async def amain(address, port):
     q = dns.message.make_query("www.example.", "A")

@@ -219,19 +219,25 @@ class SyncQuicConnection(BaseQuicConnection):
     def write(self, stream, data, is_end=False):
         with self._lock:
             self._connection.send_stream_data(stream, data, is_end)
-        self._send_wakeup.send(b"\x01")
+        self._wake_worker()
 
     def send_headers(self, stream_id, headers, is_end=False):
         with self._lock:
             super().send_headers(stream_id, headers, is_end)
         if is_end:
-            self._send_wakeup.send(b"\x01")
+            self._wake_worker()
 
     def send_data(self, stream_id, data, is_end=False):
         with self._lock:
             super().send_data(stream_id, data, is_end)
         if is_end:
-            self._send_wakeup.send(b"\x01")
+            self._wake_worker()
+
+    def _wake_worker(self):
+        with self._lock:
+            # close() closes the wake-up sockets; a late send must not use them.
+            if not self._closed:
+                self._send_wakeup.send(b"\x01")
 
     def run(self):
         if self._closed:
