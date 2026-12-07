@@ -115,6 +115,7 @@ class SyncQuicConnection(BaseQuicConnection):
         self._socket.connect(self._peer)
         self._send_wakeup, self._receive_wakeup = socket.socketpair()
         self._receive_wakeup.setblocking(False)
+        self._send_wakeup.setblocking(False)
         self._socket.setblocking(False)
         self._handshake_complete = threading.Event()
         self._worker_thread = None
@@ -237,7 +238,14 @@ class SyncQuicConnection(BaseQuicConnection):
         with self._lock:
             # close() closes the wake-up sockets; a late send must not use them.
             if not self._closed:
-                self._send_wakeup.send(b"\x01")
+                self._send_wakeup_byte()
+
+    def _send_wakeup_byte(self):
+        try:
+            self._send_wakeup.send(b"\x01")
+        except BlockingIOError:
+            # The buffer is full, so the worker already has a wake-up pending.
+            pass
 
     def run(self):
         if self._closed:
@@ -268,7 +276,7 @@ class SyncQuicConnection(BaseQuicConnection):
                 self._manager.closed(self._peer[0], self._peer[1])
             self._closed = True
             self._connection.close()
-            self._send_wakeup.send(b"\x01")
+            self._send_wakeup_byte()
         if self._worker_thread is not None:
             self._worker_thread.join()
         else:
