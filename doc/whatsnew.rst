@@ -68,6 +68,13 @@ What's New in dnspython
   degrees were checked, so such a record was accepted in text form, but
   ``from_wire()`` rejected its wire form with ``FormError``.
 
+* Names in a zone file read with ``$INCLUDE`` now use the IDNA codec of the
+  including file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
+  ``dns.zone.from_file()``, or the one chosen by ``$UNICODE``.  The included
+  file was read with the default codec, so with ``IDNA_2003`` a name such as
+  ``straße`` became ``strasse`` in the zone file but ``xn--strae-oqa`` in the
+  included file.
+
 * A padded, TSIG-signed message is now padded to the requested multiple.  The
   padding is computed from the uncompressed size of the TSIG, but
   ``dns.message.Message.to_wire()`` let the renderer compress the TSIG owner

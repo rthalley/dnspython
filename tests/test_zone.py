@@ -227,6 +227,15 @@ codec_text = """
 Königsgäßchen 300 NS Königsgäßchen
 """
 
+# The included file has the Königsgäßchen NS RR of codec_text, which must be
+# read with the zone's codec.
+codec_include_text = """
+@ soa foo bar 1 2 3 4 5
+@ ns ns1
+@ ns ns2
+$INCLUDE "%s"
+""" % here("codec_include.text")
+
 misc_cases_input = """
 $ORIGIN example.
 $TTL 300
@@ -1430,6 +1439,33 @@ class ZoneTestCase(unittest.TestCase):
         self.assertTrue(n2008 in z)
         rrs = z.find_rrset(n2008, "NS")
         self.assertEqual(rrs[0].target, n2008)
+
+    def testCodec2003Include(self):
+        z = dns.zone.from_text(
+            codec_include_text,
+            "example.",
+            relativize=True,
+            allow_include=True,
+            idna_codec=dns.name.IDNA_2003,
+        )
+        n2003 = dns.name.from_text("xn--knigsgsschen-lcb0w", None)
+        n2008 = dns.name.from_text("xn--knigsgchen-b4a3dun", None)
+        self.assertTrue(n2003 in z)
+        self.assertFalse(n2008 in z)
+        rrs = z.find_rrset(n2003, "NS")
+        self.assertEqual(rrs[0].target, n2003)
+
+    def testUnicode2003Include(self):
+        z = dns.zone.from_text(
+            "$UNICODE 2003\n" + codec_include_text,
+            "example.",
+            relativize=True,
+            allow_include=True,
+        )
+        n2003 = dns.name.from_text("xn--knigsgsschen-lcb0w", None)
+        n2008 = dns.name.from_text("xn--knigsgchen-b4a3dun", None)
+        self.assertTrue(n2003 in z)
+        self.assertFalse(n2008 in z)
 
     def testZoneMiscCases(self):
         # test that leading whitespace followed by EOL is treated like
