@@ -113,6 +113,9 @@ def _extract_nameservers_from_svcb(answer):
         param = rr.params.get(dns.rdtypes.svcbbase.ParamKey.PORT)
         if param is not None:
             port = param.port
+        # Without a port key, each transport uses its own default port (RFC 9461).
+        doh_port = 443 if port is None else port
+        tls_port = 853 if port is None else port
         # For now we ignore address hints and address resolution and always use the
         # bootstrap address
         if b"h2" in alpns:
@@ -123,9 +126,7 @@ def _extract_nameservers_from_svcb(answer):
                 path = param.value[:-6].decode()
                 if not path.startswith("/"):
                     path = "/" + path
-                if port is None:
-                    port = 443
-                url = f"https://{host}:{port}{path}"
+                url = f"https://{host}:{doh_port}{path}"
                 # check the URL
                 try:
                     urlparse(url)
@@ -136,19 +137,17 @@ def _extract_nameservers_from_svcb(answer):
                     # continue processing other ALPN types
                     pass
         if b"dot" in alpns:
-            if port is None:
-                port = 853
             nameservers.append(
-                dns.nameserver.DoTNameserver(bootstrap_address, port, host)
+                dns.nameserver.DoTNameserver(bootstrap_address, tls_port, host)
             )
         if b"doq" in alpns:
-            if port is None:
-                port = 853
             nameservers.append(
-                dns.nameserver.DoQNameserver(bootstrap_address, port, True, host)
+                dns.nameserver.DoQNameserver(bootstrap_address, tls_port, True, host)
             )
         if len(nameservers) > 0:
-            infos.append(_SVCBInfo(bootstrap_address, port, host, nameservers))
+            # The TLS check connects to the first designated resolver's port.
+            check_port = doh_port if nameservers[0].kind() == "DoH" else tls_port
+            infos.append(_SVCBInfo(bootstrap_address, check_port, host, nameservers))
     return infos
 
 
