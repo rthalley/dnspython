@@ -221,9 +221,19 @@ class IDNA2003Codec(IDNACodec):
         if label == "":
             return b""
         try:
-            return encodings.idna.ToASCII(label)
+            encoded = encodings.idna.ToASCII(label)
         except UnicodeError:
             raise LabelTooLong
+        # Reject if nameprep introduced additional label separators (dots).
+        # Count U+002E FULL STOP and U+FF0E FULLWIDTH FULL STOP in the input,
+        # as nameprep maps them to U+002E.
+        original_dots = label.count(".") + label.count("．")
+        encoded_dots = encoded.count(b".")
+        if encoded_dots > original_dots:
+            raise IDNAException(
+                idna_exception="nameprep mapped characters to label separators"
+            )
+        return encoded
 
     def decode(self, label: bytes) -> str:
         """Decode *label*."""
