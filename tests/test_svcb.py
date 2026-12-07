@@ -225,6 +225,9 @@ class SVCBTestCase(unittest.TestCase):
             "1 . key3",
             "1 . key3=",
             "1 . key3=\\000",
+            # The port is exactly 2 octets (RFC 9460 Section 7.2)
+            "1 . key3=\\000\\053\\000",
+            '1 . key3="443"',
         )
         self.check_invalid_inputs(invalid_inputs)
 
