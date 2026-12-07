@@ -265,6 +265,11 @@ class SyncQuicConnection(BaseQuicConnection):
             self._send_wakeup.send(b"\x01")
         if self._worker_thread is not None:
             self._worker_thread.join()
+        else:
+            # The worker closes the socket when it exits; it never ran.
+            self._socket.close()
+        self._send_wakeup.close()
+        self._receive_wakeup.close()
 
 
 class SyncQuicManager(BaseQuicManager):
