@@ -147,6 +147,12 @@ Misc RFCs
 `RFC 1982 <https://tools.ietf.org/html/rfc1982>`_
     Serial number arithmetic.
 
+`RFC 3490 <https://tools.ietf.org/html/rfc3490>`_
+    Internationalizing Domain Names in Applications (IDNA 2003).
+
+`RFC 3491 <https://tools.ietf.org/html/rfc3491>`_
+    Nameprep, the stringprep profile used by IDNA 2003.
+
 `RFC 4343 <https://tools.ietf.org/html/rfc4343>`_
     Case-sensitivity clarification.
 

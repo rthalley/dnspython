@@ -1026,6 +1026,32 @@ class NameTestCase(unittest.TestCase):
             dns.name.LabelTooLong, lambda: dns.name.IDNA_2003.encode("x" * 64)
         )
 
+    def testIDNA2003RejectsLabelMappingToSeparator(self):
+        # Nameprep's NFKC step maps U+2024 (ONE DOT LEADER), U+FE52 (SMALL
+        # FULL STOP), and U+2026 (HORIZONTAL ELLIPSIS) to full stops, so
+        # "www\u2024example.com" encoded as the two-label name
+        # "www\.example.com." while every other IDNA implementation reads it
+        # as "www.example.com.".
+        for text in [
+            "www\u2024example.com",
+            "www\ufe52example.com",
+            "a\u2026b.example",
+            "\u2024.example",
+            "169\u2024254\u2024169\u2024254",
+        ]:
+            with self.subTest(text=text):
+                with self.assertRaises(dns.name.IDNAException):
+                    dns.name.from_text(text, idna_codec=dns.name.IDNA_2003)
+        with self.assertRaises(dns.name.IDNAException):
+            dns.name.IDNA_2003.encode("www\u2024ex\u00e4mple")
+        # An escaped full stop is a literal character of the label and is
+        # still accepted.
+        n = dns.name.from_unicode(
+            "www\\.ex\u00e4mple.com", idna_codec=dns.name.IDNA_2003
+        )
+        self.assertEqual(len(n), 3)
+        self.assertEqual(n[0], b"xn--www.exmple-v5a")
+
     @unittest.skipUnless(
         dns.name.have_idna_2008, "Python idna cannot be imported; no IDNA2008"
     )
