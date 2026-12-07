@@ -6,6 +6,17 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The IDNA 2003 codec now rejects a label which nameprep maps to text
+  containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
+  LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).
+  ``dns.name.from_text()`` splits the text into labels before encoding each
+  one, and the NFKC normalization done by ``encodings.idna.ToASCII()`` then
+  turned the label into ``www.example``, so the name became the two-label
+  ``www\.example.com.`` while Python's ``idna`` codec, ``socket.getaddrinfo()``,
+  and the ``idna`` package all read the same text as ``www.example.com.``.  The
+  codec is the default when the ``idna`` package is not installed.  The label
+  now raises ``dns.name.IDNAException``; escaped full stops are still accepted.
+
 * ``dns.resolver.Resolver.try_ddr()`` and
   ``dns.asyncresolver.Resolver.try_ddr()`` no longer reuse a cached
   ``_dns.resolver.arpa`` SVCB answer after the configured nameservers change.

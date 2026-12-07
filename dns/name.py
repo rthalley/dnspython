@@ -246,9 +246,19 @@ class IDNA2003Codec(IDNACodec):
         if label == "":
             return b""
         try:
-            return encodings.idna.ToASCII(label)
+            encoded = encodings.idna.ToASCII(label)
         except UnicodeError:
             raise LabelTooLong
+        # Nameprep's NFKC step maps some code points to text containing a
+        # full stop, e.g. U+2024 (ONE DOT LEADER), U+FE52 (SMALL FULL STOP),
+        # and U+2026 (HORIZONTAL ELLIPSIS), so a single label would come out
+        # with label separators embedded in it.  Only full stops which were in
+        # *label* itself, i.e. escaped ones, are passed through.
+        if encoded.count(b".") != label.count(".") + label.count("\uff0e"):
+            raise IDNAException(
+                idna_exception=f"{label!r} maps to text containing a label separator"
+            )
+        return encoded
 
     def decode(self, label: bytes) -> str:
         """Decode *label*."""
