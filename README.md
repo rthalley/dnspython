@@ -29,7 +29,7 @@ testing of DNS software.
 
 ## ABOUT THIS RELEASE
 
-This is the development version of `dnspython` 2.9.0.
+This is the development version of `dnspython` 2.10.0.
 Please read
 [What's New](https://dnspython.readthedocs.io/en/latest/whatsnew.html) for
 information about the changes in this release.
@@ -81,12 +81,15 @@ instead of the default registry scanning method, run
 If you want to try the experimental DNS-over-QUIC code, run
 `pip install dnspython[doq]`.
 
+If you want to use JSON Web Key (JWK) support, run
+`pip install dnspython[jwk]`.
+
 Note that you can install any combination of the above, e.g.:
-`pip install dnspython[doh,dnssec,idna]`
+`pip install dnspython[doh,dnssec,idna,jwk]`
 
 ### Notices
 
-Python 2.x support ended with the release of 1.16.0.  `dnspython` supports Python 3.10
+Python 2.x support ended with the release of 1.16.0.  `dnspython` supports Python 3.11
 and later.  Future support  is aligned with the lifetime of the Python 3 versions.
 
 Documentation has moved to
