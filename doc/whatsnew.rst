@@ -6,6 +6,16 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DDR now validates the ``dohpath`` of a designated resolver before using it to
+  build a DoH URL.  RFC 9461 section 5 says the value is a URI template encoded
+  in UTF-8, but dnspython decoded it without checking, so a ``dohpath`` which
+  was not valid UTF-8 raised ``UnicodeDecodeError`` out of ``try_ddr()``,
+  discarding the whole SVCB answer including the DoT and DoQ resolvers
+  designated alongside it, and the ``urlparse()`` call meant to check the URL
+  discarded its result, so a ``dohpath`` holding a space, a control character,
+  or a template expression dnspython cannot expand went into the URL as it was.
+  Such a ``dohpath`` now only rules out the DoH nameserver.
+
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
   LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).

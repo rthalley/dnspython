@@ -2,6 +2,7 @@
 #
 # Support for Discovery of Designated Resolvers
 
+import re
 import socket
 import time
 from urllib.parse import urlparse
@@ -34,6 +35,37 @@ _svcb_cache_key = (
 # Processing is split up into I/O independent and I/O dependent parts to
 # make supporting sync and async versions easy.
 #
+
+# RFC 9461 section 5: a dohpath is a URI template (RFC 6570) in relative form,
+# encoded in UTF-8.  These are the ASCII characters that RFC 6570 section 2.1
+# does not allow in a template literal, plus the braces, as any expression left
+# after the "{?dns}" we expand is one we do not know how to expand.
+_bad_dohpath_characters = re.compile(r"""[\x00-\x20"'<>\\^`{|}\x7f-\x9f]""")
+
+
+def _doh_url_from_dohpath(param, host, port):
+    """Return the DoH URL designated by the *param* dohpath, or ``None`` if the
+    parameter is absent or is not a dohpath we can use."""
+    if param is None:
+        return None
+    # The "dns" variable is only understood in its "{?dns}" form.
+    if not param.value.endswith(b"{?dns}"):
+        return None
+    try:
+        path = param.value[:-6].decode()
+    except UnicodeDecodeError:
+        return None
+    if _bad_dohpath_characters.search(path):
+        return None
+    if not path.startswith("/"):
+        path = "/" + path
+    url = f"https://{host}:{port}{path}"
+    # check the URL
+    try:
+        urlparse(url)
+    except ValueError:
+        return None
+    return url
 
 
 class _SVCBInfo:
@@ -119,23 +151,13 @@ def _extract_nameservers_from_svcb(answer):
         # For now we ignore address hints and address resolution and always use the
         # bootstrap address
         if b"h2" in alpns:
-            param = rr.params.get(dns.rdtypes.svcbbase.ParamKey.DOHPATH)
             # A missing or malformed dohpath only rules out the DoH nameserver;
             # any dot/doq resolver advertised by the same record is still valid.
-            if param is not None and param.value.endswith(b"{?dns}"):
-                path = param.value[:-6].decode()
-                if not path.startswith("/"):
-                    path = "/" + path
-                url = f"https://{host}:{doh_port}{path}"
-                # check the URL
-                try:
-                    urlparse(url)
-                    nameservers.append(
-                        dns.nameserver.DoHNameserver(url, bootstrap_address)
-                    )
-                except Exception:
-                    # continue processing other ALPN types
-                    pass
+            url = _doh_url_from_dohpath(
+                rr.params.get(dns.rdtypes.svcbbase.ParamKey.DOHPATH), host, doh_port
+            )
+            if url is not None:
+                nameservers.append(dns.nameserver.DoHNameserver(url, bootstrap_address))
         if b"dot" in alpns:
             nameservers.append(
                 dns.nameserver.DoTNameserver(bootstrap_address, tls_port, host)
