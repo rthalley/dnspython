@@ -6,6 +6,11 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.zone.Zone.to_file()`` and ``dns.zone.Zone.to_text()`` now end every
+  line with *nl*.  Only the last line written for each name used it; the
+  other rdatasets and rdatas at that name were still separated by ``"\n"``,
+  so ``nl="\r\n"``, or the default on Windows, gave mixed line endings.
+
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
   LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).
