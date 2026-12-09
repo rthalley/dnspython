@@ -503,6 +503,20 @@ class ZoneTestCase(unittest.TestCase):
         f.close()
         self.assertEqual(out, example_text_output.encode())
 
+    def testToFileBinaryStreamCRLF(self):
+        z = dns.zone.from_text(example_text, "example.", relativize=True)
+        f = BytesIO()
+        z.to_file(f, nl=b"\r\n")
+        out = f.getvalue()
+        f.close()
+        self.assertEqual(out, example_text_output.replace("\n", "\r\n").encode())
+
+    def testToTextCRLF(self):
+        z = dns.zone.from_text(example_text, "example.", relativize=True)
+        self.assertEqual(
+            z.to_text(nl="\r\n"), example_text_output.replace("\n", "\r\n")
+        )
+
     def testToFileTextual(self):
         z = dns.zone.from_file(here("example"), "example")
         try:
