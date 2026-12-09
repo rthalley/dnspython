@@ -282,6 +282,8 @@ def validate(
     """Validate the specified TSIG rdata against the other input parameters.
 
     @raises FormError: The TSIG is badly formed.
+    @raises BadAlgorithm: The TSIG algorithm does not match the key's
+    algorithm, or is not supported.
     @raises BadTime: There is too much time skew between the client and the
     server.
     @raises BadSignature: The TSIG signature did not validate
@@ -307,7 +309,13 @@ def validate(
         raise BadKey
     if key.algorithm != rdata.algorithm:
         raise BadAlgorithm
-    ctx = _digest(new_wire, key, rdata, None, request_mac, ctx, multi)
+    try:
+        ctx = _digest(new_wire, key, rdata, None, request_mac, ctx, multi)
+    except NotImplementedError:
+        # The algorithm named in the TSIG record (which, for a keyring
+        # with bare secrets, is also the key's algorithm) is not one we
+        # implement.
+        raise BadAlgorithm
     ctx.verify(rdata.mac)
     if abs(rdata.time_signed - now) > rdata.fudge:
         raise BadTime

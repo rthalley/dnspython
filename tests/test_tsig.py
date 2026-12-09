@@ -95,6 +95,26 @@ class TSIGTestCase(unittest.TestCase):
         with self.assertRaises(dns.tsig.BadAlgorithm):
             dns.tsig.validate(w, key, dns.name.from_text("foo.com"), tsig, now, b"", 0)
 
+    def test_validate_unsupported_algorithm(self):
+        # A signed message naming an algorithm we do not implement must be
+        # rejected with BadAlgorithm, not NotImplementedError, including when
+        # the keyring holds bare secrets and the algorithm comes from the
+        # TSIG record.
+        m = dns.message.make_query("example", "a")
+        m.use_tsig(keyring, keyname, algorithm=dns.tsig.HMAC_SHA256)
+        w = m.to_wire()
+        old = dns.tsig.HMAC_SHA256.to_wire()
+        new = dns.name.from_text("hmac-sha257").to_wire()
+        assert old is not None and new is not None
+        self.assertEqual(len(old), len(new))
+        self.assertEqual(w.count(old), 1)
+        w = w.replace(old, new)
+        with self.assertRaises(dns.tsig.BadAlgorithm):
+            dns.message.from_wire(w, keyring=keyring)
+        bogus_key = dns.tsig.Key(keyname, keyring[keyname], "hmac-sha257")
+        with self.assertRaises(dns.tsig.BadAlgorithm):
+            dns.message.from_wire(w, keyring=bogus_key)
+
     def test_validate_bad_signature_takes_precedence_over_bad_time(self):
         # https://github.com/rthalley/dnspython/issues/1287
         # RFC 8945 5.2: MAC validity must be established before other
