@@ -1007,6 +1007,24 @@ class NameTestCase(unittest.TestCase):
                 with self.assertRaises(dns.name.IDNAException):
                     n.to_unicode(idna_codec=codec)
 
+    def testToUnicodeIgnoresACELabelCase(self):
+        # A-labels are case-insensitive, so a name must decode to the same
+        # text no matter how the sender capitalized it.  Without lowercasing,
+        # "xn--Mnchen-3ya" decodes to "MüNCHEN", as the punycode decoder
+        # keeps the case of the basic code points.
+        n = dns.name.from_text("xn--mnchen-3ya.example.")
+        self.assertEqual(n.to_unicode(), "münchen.example.")
+        for label in ("xn--Mnchen-3ya", "XN--MNCHEN-3YA"):
+            m = dns.name.from_text(f"{label}.example.")
+            self.assertEqual(m, n)
+            self.assertEqual(m.to_unicode(), "münchen.example.")
+            for codec in (
+                dns.name.IDNA_2003_Practical,
+                dns.name.IDNA_2003_Strict,
+                dns.name.IDNA_2008_Practical,
+            ):
+                self.assertEqual(m.to_unicode(idna_codec=codec), "münchen.example.")
+
     def testToUnicodeEscapesControlCharacters(self):
         # One label which punycode-decodes to "evil\x85com", i.e. with a C1
         # NEL in it.  Control characters must be escaped, as they are in
