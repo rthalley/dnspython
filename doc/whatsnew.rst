@@ -6,6 +6,14 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.message.from_wire()`` and ``dns.tsig.validate()`` now raise
+  ``dns.tsig.BadAlgorithm`` instead of ``NotImplementedError`` when a signed
+  message names a TSIG algorithm that dnspython does not implement.  With a
+  keyring of bare secrets, such as the one ``dns.tsigkeyring.from_text()``
+  returns for plain secret strings, the key's algorithm is taken from the
+  received TSIG record, so a peer could make message parsing raise an
+  exception that is not a ``dns.exception.DNSException``.
+
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
   LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).
