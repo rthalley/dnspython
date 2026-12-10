@@ -319,7 +319,13 @@ def validate(
     ctx.verify(rdata.mac)
     if abs(rdata.time_signed - now) > rdata.fudge:
         raise BadTime
-    return _maybe_start_digest(key, rdata.mac, multi)
+    try:
+        return _maybe_start_digest(key, rdata.mac, multi)
+    except NotImplementedError:
+        # A continuation message in a multi-message sequence is verified
+        # with the existing context, so this is the first point at which an
+        # unsupported algorithm is noticed.
+        raise BadAlgorithm
 
 
 def get_context(key):

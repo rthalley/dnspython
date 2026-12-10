@@ -460,6 +460,31 @@ example. 300 IN SOA . . 1 2 3 4 5
     def test_multi(self):
         self._test_multi(0)
 
+    def test_multi_continuation_unsupported_algorithm(self):
+        # The MAC of a continuation message does not cover the algorithm
+        # name, so a renamed algorithm passes verification with the existing
+        # context; starting the next context must then raise BadAlgorithm,
+        # not NotImplementedError.
+        m0 = dns.message.make_query("example", "AXFR")
+        m0.use_tsig(keyring)
+        m0.to_wire()
+        m1 = dns.message.make_response(m0)
+        m1.use_tsig(keyring)
+        w1 = m1.to_wire(multi=True)
+        m2 = dns.message.make_response(m0)
+        m2.question = []
+        m2.use_tsig(keyring)
+        w2 = m2.to_wire(multi=True, tsig_ctx=m1.tsig_ctx)
+        old = dns.tsig.HMAC_SHA256.to_wire()
+        new = dns.name.from_text("hmac-sha257").to_wire()
+        assert old is not None and new is not None
+        self.assertEqual(len(old), len(new))
+        self.assertEqual(w2.count(old), 1)
+        w2 = w2.replace(old, new)
+        m3 = dns.message.from_wire(w1, keyring=keyring, request_mac=m0.mac, multi=True)
+        with self.assertRaises(dns.tsig.BadAlgorithm):
+            dns.message.from_wire(w2, keyring=keyring, multi=True, tsig_ctx=m3.tsig_ctx)
+
     def test_multi_with_pad(self):
         self._test_multi(468)
 
