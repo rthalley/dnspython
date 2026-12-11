@@ -236,6 +236,13 @@ codec_include_text = """
 $INCLUDE "%s"
 """ % here("codec_include.text")
 
+codec_generate_text = """
+@ soa foo bar 1 2 3 4 5
+@ ns ns1
+@ ns ns2
+$GENERATE 1-2 host$ 300 NS Königsgäßchen
+"""
+
 misc_cases_input = """
 $ORIGIN example.
 $TTL 300
@@ -1480,6 +1487,42 @@ class ZoneTestCase(unittest.TestCase):
         n2008 = dns.name.from_text("xn--knigsgchen-b4a3dun", None)
         self.assertTrue(n2003 in z)
         self.assertFalse(n2008 in z)
+
+    def testCodec2003Generate(self):
+        z = dns.zone.from_text(
+            codec_generate_text,
+            "example.",
+            relativize=True,
+            idna_codec=dns.name.IDNA_2003,
+        )
+        n2003 = dns.name.from_text("xn--knigsgsschen-lcb0w", None)
+        for host in ("host1", "host2"):
+            rrs = z.find_rrset(host, "NS")
+            self.assertEqual(rrs[0].target, n2003)
+
+    def testUnicode2003Generate(self):
+        z = dns.zone.from_text(
+            "$UNICODE 2003\n" + codec_generate_text,
+            "example.",
+            relativize=True,
+        )
+        n2003 = dns.name.from_text("xn--knigsgsschen-lcb0w", None)
+        rrs = z.find_rrset("host1", "NS")
+        self.assertEqual(rrs[0].target, n2003)
+
+    @unittest.skipUnless(
+        dns.name.have_idna_2008, "Python idna cannot be imported; no IDNA2008"
+    )
+    def testCodec2008Generate(self):
+        z = dns.zone.from_text(
+            codec_generate_text,
+            "example.",
+            relativize=True,
+            idna_codec=dns.name.IDNA_2008,
+        )
+        n2008 = dns.name.from_text("xn--knigsgchen-b4a3dun", None)
+        rrs = z.find_rrset("host1", "NS")
+        self.assertEqual(rrs[0].target, n2008)
 
     def testZoneMiscCases(self):
         # test that leading whitespace followed by EOL is treated like
