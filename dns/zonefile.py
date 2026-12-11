@@ -465,6 +465,7 @@ class Reader:
                     self.current_origin,
                     self.relativize,
                     self.zone_origin,
+                    self.tok.idna_codec,
                 )
             except dns.exception.SyntaxError:
                 # Catch and reraise.
