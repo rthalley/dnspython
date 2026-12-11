@@ -63,6 +63,11 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* ``dns.update.UpdateMessage.present()`` now gives the prerequisite RRs a TTL
+  of 0 when passed an rdataset, as RFC 2136 section 2.4.2 requires.  It used
+  the rdataset's TTL, which section 3.2.3 tells the server to reject with
+  FORMERR.  The rdata and text forms already used 0.
+
 * A LOC latitude beyond 90 degrees or longitude beyond 180 degrees, e.g.
   ``90 0 1 N`` or a float latitude of ``90.5``, is now rejected.  Only the
   degrees were checked, so such a record was accepted in text form, but

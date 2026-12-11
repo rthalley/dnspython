@@ -138,6 +138,16 @@ foo 0 NONE A 10.0.0.1
 foo 0 NONE A 10.0.0.2
 """
 
+present_text = """id 1
+opcode UPDATE
+;ZONE
+example. IN SOA
+;PREREQ
+foo 0 IN A 10.0.0.1
+foo 0 IN A 10.0.0.2
+foo 0 IN TXT "foo"
+"""
+
 
 class UpdateTestCase(unittest.TestCase):
     def test_to_wire1(self):  # type: () -> None
@@ -339,6 +349,30 @@ class UpdateTestCase(unittest.TestCase):
         u.delete("foo", rd2)
         expected = dns.message.from_text(deleted_text)
         self.assertEqual(u, expected)
+
+    def test_present_rdataset(self):
+        u = dns.update.UpdateMessage("example.", id=1)
+        rds1 = dns.rdataset.from_text("in", "a", 300, "10.0.0.1", "10.0.0.2")
+        rds2 = dns.rdataset.from_text("in", "txt", 600, '"foo"')
+        u.present("foo", rds1, rds2)
+        expected = dns.message.from_text(present_text)
+        self.assertEqual(u, expected)
+        # Prerequisite RRs must have a TTL of 0 and the zone's class (RFC 2136
+        # section 2.4.2).  RRset equality ignores the TTL and the deleting
+        # class, so compare the text as well.
+        self.assertEqual(u.to_text(), expected.to_text())
+
+    def test_present_rdata(self):
+        u = dns.update.UpdateMessage("example.", id=1)
+        rd1 = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.A, "10.0.0.1")
+        rd2 = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.A, "10.0.0.2")
+        rd3 = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.TXT, '"foo"')
+        u.present("foo", rd1)
+        u.present("foo", rd2)
+        u.present("foo", rd3)
+        expected = dns.message.from_text(present_text)
+        self.assertEqual(u, expected)
+        self.assertEqual(u.to_text(), expected.to_text())
 
 
 if __name__ == "__main__":

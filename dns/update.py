@@ -302,7 +302,10 @@ class UpdateMessage(dns.message.Message):  # lgtm[py/missing-equals]
                 largs.insert(0, 0)  # pyright: ignore[arg-type]
                 self._add(False, self.prerequisite, name, *largs)
             else:
-                self._add(False, self.prerequisite, name, *args)
+                # Prerequisite RRs have a 0 TTL, not the rdataset's TTL
+                for rds in args:
+                    for rd in rds:
+                        self._add_rr(name, 0, rd, section=self.prerequisite)
         else:
             rdtype = dns.rdatatype.RdataType.make(args[0])
             self.find_rrset(
