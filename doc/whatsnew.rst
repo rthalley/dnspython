@@ -6,6 +6,17 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The IDNA codecs now lowercase an ACE label before punycode-decoding it.
+  A-labels are case-insensitive (RFC 4343), and RFC 3490 section 4.2
+  lowercases before decoding, but the label was decoded as received.
+  Python's punycode decoder keeps the case of the basic code points, so
+  ``xn--Mnchen-3ya.example.`` and ``xn--mnchen-3ya.example.``, which are the
+  same name and compare equal, came out of ``dns.name.Name.to_unicode()`` as
+  ``MüNCHEN.example.`` and ``münchen.example.``.  Whoever published the
+  record therefore picked the capitalization a name was displayed or logged
+  with, and anything keyed on the decoded text saw one name as two.  This
+  affected every codec except ``dns.name.IDNA_2008_Strict``.
+
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
   LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).

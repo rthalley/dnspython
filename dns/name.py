@@ -210,8 +210,13 @@ class IDNACodec:
     def decode(self, label: bytes) -> str:
         # We do not apply any IDNA policy on decode.
         if self.is_idna(label):
+            # A-labels are case-insensitive, and RFC 3490 section 4.2 step 2
+            # lowercases before decoding.  The punycode decoder preserves the
+            # case of the basic code points, so decoding the label as received
+            # would make "xn--Mnchen-3ya" and "xn--mnchen-3ya", which are the
+            # same name, decode to "MüNCHEN" and "münchen".
             try:
-                slabel = label[4:].decode("punycode")
+                slabel = label[4:].lower().decode("punycode")
             except Exception as e:
                 raise IDNAException(idna_exception=e)
             # An A-label encodes a U-label, which has at least one non-ASCII
@@ -266,6 +271,11 @@ class IDNA2003Codec(IDNACodec):
             return super().decode(label)
         if label == b"":
             return ""
+        if self.is_idna(label):
+            # encodings.idna.ToUnicode() has the same case sensitivity in its
+            # punycode step; see the comment in IDNACodec.decode().  Non-ACE
+            # labels are left alone, as ToUnicode() returns them unchanged.
+            label = label.lower()
         try:
             return _escapify(encodings.idna.ToUnicode(label))
         except Exception as e:
