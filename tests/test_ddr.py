@@ -70,6 +70,58 @@ def test_svcb_dot_default_port_when_h2_has_no_dohpath():
     assert infos[0].port == 853
 
 
+def _svcb_doh_url(svcb_text):
+    rrset = dns.rrset.from_text("_dns.resolver.arpa.", 7200, "IN", "SVCB", svcb_text)
+    answer = types.SimpleNamespace(nameserver="192.0.2.1", rrset=rrset)
+    infos = dns._ddr._extract_nameservers_from_svcb(answer)
+    urls = [ns.url for info in infos for ns in info.nameservers if ns.kind() == "DoH"]
+    return urls[0] if urls else None
+
+
+def test_svcb_dohpath_used():
+    assert (
+        _svcb_doh_url('1 r.example.net. alpn="h2" dohpath="/dns-query{?dns}"')
+        == "https://r.example.net:443/dns-query"
+    )
+    # A dohpath which is not rooted is made relative to the root.
+    assert (
+        _svcb_doh_url('1 r.example.net. alpn="h2" dohpath="dns-query{?dns}"')
+        == "https://r.example.net:443/dns-query"
+    )
+
+
+@pytest.mark.parametrize(
+    "dohpath",
+    [
+        # Not encoded in UTF-8 (RFC 9461 section 5).
+        "/dns-query\\255{?dns}",
+        # Characters RFC 6570 section 2.1 does not allow in a template literal.
+        "/dns query{?dns}",
+        "/dns-query\\010{?dns}",
+        "/dns-query\\127{?dns}",
+        "/dns<query>{?dns}",
+        # An expression we do not know how to expand.
+        "/{version}/dns-query{?dns}",
+        # No "dns" variable at all.
+        "/dns-query",
+    ],
+)
+def test_svcb_unusable_dohpath_ignored(dohpath):
+    # A dohpath we cannot turn into a URL only rules out the DoH nameserver;
+    # the dot resolver advertised by the same record is still usable.
+    svcb = f'1 r.example.net. alpn="h2,dot" dohpath="{dohpath}"'
+    assert _svcb_doh_url(svcb) is None
+    assert _svcb_nameserver_kinds(svcb) == ["DoT"]
+
+
+def test_svcb_unparsable_doh_url_ignored():
+    # A target name holding a "[" makes urlparse() reject the DoH URL, which
+    # again only rules out the DoH nameserver.
+    svcb = '1 \\[r.example.net. alpn="h2,dot" dohpath="/dns-query{?dns}"'
+    assert _svcb_doh_url(svcb) is None
+    assert _svcb_nameserver_kinds(svcb) == ["DoT"]
+
+
 def _ddr_check_certificate(bootstrap_address, san_ip):
     info = dns._ddr._SVCBInfo(bootstrap_address, 853, "dns.example", [])
     cert = {"subjectAltName": (("DNS", "dns.example"), ("IP Address", san_ip))}
