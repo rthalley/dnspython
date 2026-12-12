@@ -6,39 +6,34 @@ Installation
 Requirements
 ------------
 
-Python 3.7 or newer.
+Python 3.11 or newer.
 
 Installation
 ------------
 
-Many free operating system distributions have dnspython packaged for
-you, so you should check there first.
-
-The next easiest option is to use ``pip``::
+The easiest option is to use ``pip``::
 
         pip install dnspython
 
-If ``pip`` is not available, you can download the latest zip file from
-`PyPI <https://pypi.python.org/pypi/dnspython/>`_, unzip it.
+or ``uv`` if working in a Python venv::
 
-On a UNIX-like system, you then run::
+        uv add dnspython
 
-        sudo python setup.py install
+Source Builds
+-------------
 
-while on a Windows system you would run::
+If you obtain the source from PyPI or github, you can build it by using the standard
+Python "build" process:
 
-        python setup.py install
+    pip install build
+    python3 -m build
 
-Finally, you have the option of cloning the dnspython source from github
-and building it::
+If you use ``uv``, you can simply Requirements
 
-        git clone https://github.com/rthalley/dnspython.git
+    uv build
 
-And then run ``setup.py`` as above.
-
-Please be aware that the master branch of dnspython on github is under
-active development and may not always be stable.
-
+Either of these will build a wheel in the "dist" directory, which you can then install
+with pip, uv, hatch, or other Python tools.
 
 Optional Modules
 ----------------
@@ -53,3 +48,8 @@ able to do low-level DNSSEC signature generation and validation.
 If ``idna`` is installed, then IDNA 2008 will be available.
 
 If ``aioquic`` is installed, the DNS-over-QUIC will be available.
+
+If ``trio`` is installed, the Trio asynchronous I/O system may be used.
+
+If ``jwcrypto`` is installed, then DNSSEC support for working with JWK keys
+will be available.

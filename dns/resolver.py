@@ -1086,6 +1086,20 @@ class BaseResolver:
             raise LifetimeTimeout(timeout=duration, errors=errors)
         return min(lifetime - duration, self.timeout)
 
+    def _compute_backoff(
+        self,
+        start: float,
+        lifetime: float | None,
+        errors: list[ErrorTuple],
+        backoff: float,
+    ) -> float:
+        # Don't back off past the end of the lifetime.
+        lifetime = self.lifetime if lifetime is None else lifetime
+        remaining = start + lifetime - time.time()
+        if remaining <= 0:
+            raise LifetimeTimeout(timeout=lifetime - remaining, errors=errors)
+        return min(backoff, remaining)
+
     def _get_qnames_to_try(
         self, qname: dns.name.Name, search: bool | None
     ) -> list[dns.name.Name]:
@@ -1313,7 +1327,11 @@ class Resolver(BaseResolver):
             while not done:
                 nameserver, tcp, backoff = resolution.next_nameserver()
                 if backoff:
-                    time.sleep(backoff)
+                    time.sleep(
+                        self._compute_backoff(
+                            start, lifetime, resolution.errors, backoff
+                        )
+                    )
                 request.set_random_id()
                 timeout = self._compute_timeout(start, lifetime, resolution.errors)
                 try:

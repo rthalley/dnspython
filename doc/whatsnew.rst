@@ -16,6 +16,29 @@ What's New in dnspython
   or a template expression dnspython cannot expand went into the URL as it was.
   Such a ``dohpath`` now only rules out the DoH nameserver.
 
+* ``dns.resolver.Resolver.resolve()`` and
+  ``dns.asyncresolver.Resolver.resolve()`` no longer sleep past the lifetime
+  between passes over the nameservers.  The backoff between passes, up to
+  2 seconds, is now capped at the lifetime that is left, so
+  ``LifetimeTimeout`` is raised when the lifetime ends rather than up to
+  2 seconds later.
+
+* ``dns.zone.Zone.to_file()`` and ``dns.zone.Zone.to_text()`` now end every
+  line with *nl*.  Only the last line written for each name used it; the
+  other rdatasets and rdatas at that name were still separated by ``"\n"``,
+  so ``nl="\r\n"``, or the default on Windows, gave mixed line endings.
+
+* The IDNA codecs now lowercase an ACE label before punycode-decoding it.
+  A-labels are case-insensitive (RFC 4343), and RFC 3490 section 4.2
+  lowercases before decoding, but the label was decoded as received.
+  Python's punycode decoder keeps the case of the basic code points, so
+  ``xn--Mnchen-3ya.example.`` and ``xn--mnchen-3ya.example.``, which are the
+  same name and compare equal, came out of ``dns.name.Name.to_unicode()`` as
+  ``MüNCHEN.example.`` and ``münchen.example.``.  Whoever published the
+  record therefore picked the capitalization a name was displayed or logged
+  with, and anything keyed on the decoded text saw one name as two.  This
+  affected every codec except ``dns.name.IDNA_2008_Strict``.
+
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
   LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).
@@ -73,6 +96,11 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* ``dns.update.UpdateMessage.present()`` now gives the prerequisite RRs a TTL
+  of 0 when passed an rdataset, as RFC 2136 section 2.4.2 requires.  It used
+  the rdataset's TTL, which section 3.2.3 tells the server to reject with
+  FORMERR.  The rdata and text forms already used 0.
+
 * A LOC latitude beyond 90 degrees or longitude beyond 180 degrees, e.g.
   ``90 0 1 N`` or a float latitude of ``90.5``, is now rejected.  Only the
   degrees were checked, so such a record was accepted in text form, but
@@ -84,6 +112,12 @@ What's New in dnspython
   file was read with the default codec, so with ``IDNA_2003`` a name such as
   ``straße`` became ``strasse`` in the zone file but ``xn--strae-oqa`` in the
   included file.
+
+* An SVCB or HTTPS parameter written in the generic ``keyNNNNN`` form must
+  now be exactly the wire format of the parameter.  Trailing octets after the
+  value were silently dropped, so ``key3="443"`` was read as ``port="13364"``
+  and ``key3=\000\053\000`` as ``port="53"``, while ``from_wire()`` rejected
+  the same octets with ``FormError``.
 
 * A padded, TSIG-signed message is now padded to the requested multiple.  The
   padding is computed from the uncompressed size of the TSIG, but
@@ -98,6 +132,11 @@ What's New in dnspython
   e.g. ``14:4fff:ff20:ee64``.  RFC 6742 gives the NodeID and Locator64 fields
   the syntax used for AAAA records, only without ``::``, and BIND writes them
   without leading zeros, but such a record was rejected.
+
+* Text output with the ``want_generic`` style no longer raises
+  ``dns.name.NeedAbsoluteNameOrOrigin`` for rdata with relative names, e.g. in
+  a zone loaded with ``relativize=True``.  The style's origin is now used to
+  make the names absolute in the generic wire data.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
   malformed ``$GENERATE`` range.  A range with a second step, e.g.
