@@ -75,6 +75,12 @@ What's New in dnspython
   ``straße`` became ``strasse`` in the zone file but ``xn--strae-oqa`` in the
   included file.
 
+* An SVCB or HTTPS parameter written in the generic ``keyNNNNN`` form must
+  now be exactly the wire format of the parameter.  Trailing octets after the
+  value were silently dropped, so ``key3="443"`` was read as ``port="13364"``
+  and ``key3=\000\053\000`` as ``port="53"``, while ``from_wire()`` rejected
+  the same octets with ``FormError``.
+
 * A padded, TSIG-signed message is now padded to the requested multiple.  The
   padding is computed from the uncompressed size of the TSIG, but
   ``dns.message.Message.to_wire()`` let the renderer compress the TSIG owner
