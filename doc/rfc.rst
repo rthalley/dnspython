@@ -153,6 +153,9 @@ Misc RFCs
 `RFC 3491 <https://tools.ietf.org/html/rfc3491>`_
     Nameprep, the stringprep profile used by IDNA 2003.
 
+`RFC 3492 <https://tools.ietf.org/html/rfc3492>`_
+    Punycode, the encoding used for ACE labels.
+
 `RFC 4343 <https://tools.ietf.org/html/rfc4343>`_
     Case-sensitivity clarification.
 

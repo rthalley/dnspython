@@ -503,6 +503,20 @@ class ZoneTestCase(unittest.TestCase):
         f.close()
         self.assertEqual(out, example_text_output.encode())
 
+    def testToFileBinaryStreamCRLF(self):
+        z = dns.zone.from_text(example_text, "example.", relativize=True)
+        f = BytesIO()
+        z.to_file(f, nl=b"\r\n")
+        out = f.getvalue()
+        f.close()
+        self.assertEqual(out, example_text_output.replace("\n", "\r\n").encode())
+
+    def testToTextCRLF(self):
+        z = dns.zone.from_text(example_text, "example.", relativize=True)
+        self.assertEqual(
+            z.to_text(nl="\r\n"), example_text_output.replace("\n", "\r\n")
+        )
+
     def testToFileTextual(self):
         z = dns.zone.from_file(here("example"), "example")
         try:
@@ -1715,6 +1729,19 @@ $ORIGIN example.
         self.assertIn("\r\n", z1.to_text(style=dns.zone.ZoneStyle(nl="\r\n")))
         # A style with no flags set must produce the same output as no style.
         self.assertEqual(z1.to_text(style=dns.zone.ZoneStyle()), z1.to_text())
+
+    def testGenericTextOfRelativeNames(self):
+        # The zone's names are stored relative, and the generic rdata form
+        # is wire data, so the origin is needed to make them absolute.
+        z1 = dns.zone.from_text(example_text, "example.", relativize=True)
+        s = dns.zone.ZoneStyle(want_generic=True, origin=z1.origin, relativize=True)
+        t1 = z1.to_styled_text(s)
+        self.assertIn("TYPE2 \\# ", t1)
+        z2 = dns.zone.from_text(t1, "example.", relativize=True)
+        self.assertEqual(z1, z2)
+        ns = z1.find_rdataset("@", "NS")
+        t2 = ns.to_text(z1.origin, origin=z1.origin, want_generic=True)
+        self.assertIn("036e7331076578616d706c6500", t2)
 
     def testFromFileHittingLimit(self):
         limiter = dns.transaction.TransactionLimiter(20)
