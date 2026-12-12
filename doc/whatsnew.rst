@@ -6,6 +6,20 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Validating a TSIG with a keyring whose entry is a ``bytes`` secret rather
+  than a ``dns.tsig.Key`` now requires ``dns.tsig.default_algorithm``.  A
+  ``bytes`` entry, which is what ``dns.tsigkeyring.from_text()`` returns for a
+  bare base64 secret, does not record an algorithm, and
+  ``dns.message.from_wire()`` took it from the TSIG being validated.  The
+  sender therefore chose the algorithm, the ``dns.tsig.BadAlgorithm`` check in
+  ``dns.tsig.validate()`` could never fail, and a peer could sign with
+  HMAC-MD5 or HMAC-SHA1 and be accepted, while RFC 8945 section 5.2.1 requires
+  a receiver to reject an algorithm it is not configured for.  Signing already
+  used ``dns.tsig.default_algorithm`` for a ``bytes`` entry, so this makes the
+  two directions agree.  Map the key name to a ``dns.tsig.Key``, or use the
+  ``(algorithm, secret)`` form of ``dns.tsigkeyring.from_text()``, to validate
+  another algorithm.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
