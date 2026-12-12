@@ -6,6 +6,13 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.resolver.Resolver.resolve()`` and
+  ``dns.asyncresolver.Resolver.resolve()`` no longer sleep past the lifetime
+  between passes over the nameservers.  The backoff between passes, up to
+  2 seconds, is now capped at the lifetime that is left, so
+  ``LifetimeTimeout`` is raised when the lifetime ends rather than up to
+  2 seconds later.
+
 * ``dns.zone.Zone.to_file()`` and ``dns.zone.Zone.to_text()`` now end every
   line with *nl*.  Only the last line written for each name used it; the
   other rdatasets and rdatas at that name were still separated by ``"\n"``,
