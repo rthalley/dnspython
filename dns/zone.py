@@ -731,9 +731,10 @@ class Zone(dns.transaction.TransactionManager):
             else:
                 names = self.keys()
             for n in names:
-                l = self[n].to_styled_text(style, n)
-                l_b = l.encode(file_enc)
-                self._write_line(output, l, l_b, nl, nl_b)
+                # A node's text has one "\n"-separated line per rdata.
+                for l in self[n].to_styled_text(style, n).split("\n"):
+                    l_b = l.encode(file_enc)
+                    self._write_line(output, l, l_b, nl, nl_b)
 
     def to_text(
         self,

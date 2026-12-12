@@ -6,6 +6,11 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.zone.Zone.to_file()`` and ``dns.zone.Zone.to_text()`` now end every
+  line with *nl*.  Only the last line written for each name used it; the
+  other rdatasets and rdatas at that name were still separated by ``"\n"``,
+  so ``nl="\r\n"``, or the default on Windows, gave mixed line endings.
+
 * The IDNA codecs now lowercase an ACE label before punycode-decoding it.
   A-labels are case-insensitive (RFC 4343), and RFC 3490 section 4.2
   lowercases before decoding, but the label was decoded as received.
