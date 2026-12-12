@@ -516,11 +516,43 @@ class RdataTestCase(unittest.TestCase):
             (altitude,) = struct.unpack("!I", wire[12:16])
             self.assertEqual(altitude - 10000000, cm)
             self.assertEqual(dns.rdata.from_wire("in", "loc", wire, 0, len(wire)), loc)
+        # 0.29m is 29 cm, which the wire form can only carry as 20 cm.
         loc = dns.rdata.from_text("in", "loc", "60 S 24 W 1m 0.29m 20.m .2m")
         self.assertEqual(
             (loc.size, loc.horizontal_precision, loc.vertical_precision),
-            (29.0, 2000.0, 20.0),
+            (20.0, 2000.0, 20.0),
         )
+
+    def test_LOC_size_and_precisions_are_representable(self):
+        # The wire form of the size and precisions is a single digit times a
+        # power of ten (RFC 1876 Section 2), so 123m, 456m, and 789m are sent
+        # as 100m, 400m, and 700m.  The text form and the attributes must say
+        # the same, or two equal rdatas would print differently.
+        loc = dns.rdata.from_text("in", "loc", "60 S 24 W 1m 123m 456m 789m")
+        self.assertEqual(
+            loc.to_text(), "60 0 0.000 S 24 0 0.000 W 1.00m 100.00m 400.00m 700.00m"
+        )
+        self.assertEqual(
+            (loc.size, loc.horizontal_precision, loc.vertical_precision),
+            (10000.0, 40000.0, 70000.0),
+        )
+        wire = loc.to_wire()
+        self.assertEqual(wire[1:4], b"\x14\x44\x74")
+        from_wire = dns.rdata.from_wire("in", "loc", wire, 0, len(wire))
+        self.assertEqual(from_wire.to_text(), loc.to_text())
+        # 1.5m is sent as 1m, the default size, so it is not printed.
+        loc = dns.rdata.from_text("in", "loc", "60 S 24 W 1m 1.5m")
+        self.assertEqual(loc.to_text(), "60 0 0.000 S 24 0 0.000 W 1.00m")
+        # The constructor rounds down in the same way, and rejects values
+        # that cannot be sent at all.
+        loc = LOC(dns.rdataclass.IN, dns.rdatatype.LOC, 60, 24, 0, 12345.0, 99.0, 0.5)
+        self.assertEqual(
+            (loc.size, loc.horizontal_precision, loc.vertical_precision),
+            (10000.0, 90.0, 0.0),
+        )
+        for size in (-1.0, 1e10):
+            with self.assertRaises(ValueError):
+                LOC(dns.rdataclass.IN, dns.rdatatype.LOC, 60, 24, 0, size)
 
     def test_bad_LOC_wire(self):
         bad_locs = [

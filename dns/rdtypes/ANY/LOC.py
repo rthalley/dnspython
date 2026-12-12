@@ -103,6 +103,17 @@ def _decode_size(what, desc):
     return base * pow(10, exponent)
 
 
+def _canonicalize_size(what, desc):
+    # A size or precision is sent as a single digit times a power of ten
+    # (RFC 1876 Section 2), so e.g. 123m goes on the wire as 100m.  Keep the
+    # value that is actually sent, so that the attribute, the text form, and
+    # the wire form of the rdata agree.
+    try:
+        return float(_decode_size(_encode_size(float(what), desc), desc))
+    except dns.exception.SyntaxError as e:
+        raise ValueError(str(e))
+
+
 def _text_to_cm(what, desc, negative_ok=False):
     # RFC 1876 section 3: a value in meters with at most two decimal places,
     # optionally followed by "m", e.g. "42849672.95m".  Convert it to an integer
@@ -186,7 +197,9 @@ class LOC(dns.rdata.Rdata):
         of integers specifying (degrees, minutes, seconds, milliseconds, sign),
         or they may be floating point values specifying the number of
         degrees. The other parameters are floats. Size, horizontal precision,
-        and vertical precision are specified in centimeters."""
+        and vertical precision are specified in centimeters, and are rounded
+        down to a value the wire format can represent (a single digit times a
+        power of ten)."""
 
         super().__init__(rdclass, rdtype)
         if isinstance(latitude, int):
@@ -202,9 +215,9 @@ class LOC(dns.rdata.Rdata):
         _check_coordinate_list(longitude, 180)
         self.longitude = tuple(longitude)  # pyright: ignore
         self.altitude = float(altitude)
-        self.size = float(size)
-        self.horizontal_precision = float(hprec)
-        self.vertical_precision = float(vprec)
+        self.size = _canonicalize_size(size, "size")
+        self.horizontal_precision = _canonicalize_size(hprec, "horizontal precision")
+        self.vertical_precision = _canonicalize_size(vprec, "vertical precision")
 
     def to_styled_text(self, style: dns.rdata.RdataStyle):
         if self.latitude[4] > 0:
