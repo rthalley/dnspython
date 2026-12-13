@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The DNSSEC validator now requires that the RRset's owner name is a subdomain
+  of the RRSIG's signer.  Thanks to Juhan Lee (Webin Studio).
+
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
 
