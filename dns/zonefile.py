@@ -612,45 +612,47 @@ class RRsetsReaderTransaction(dns.transaction.Transaction):
         assert not read_only
         super().__init__(manager, replacement, read_only)
         self.rdatasets = {}
+        # Index of the keys of self.rdatasets by owner name, so that per-name
+        # operations do not have to scan every rdataset read so far.  The
+        # inner dict is used as an insertion-ordered set.
+        self._name_keys: dict[dns.name.Name, dict[tuple, None]] = {}
 
     def _get_rdataset(self, name, rdtype, covers):
         return self.rdatasets.get((name, rdtype, covers))
 
     def _get_node(self, name):
-        rdatasets = []
-        for (rdataset_name, _, _), rdataset in self.rdatasets.items():
-            if name == rdataset_name:
-                rdatasets.append(rdataset)
-        if len(rdatasets) == 0:
+        keys = self._name_keys.get(name)
+        if not keys:
             return None
         node = dns.node.Node()
-        node.rdatasets = rdatasets
+        node.rdatasets = [self.rdatasets[key] for key in keys]
         return node
 
     def _put_rdataset(self, name, rdataset):
-        self.rdatasets[(name, rdataset.rdtype, rdataset.covers)] = rdataset
+        key = (name, rdataset.rdtype, rdataset.covers)
+        self.rdatasets[key] = rdataset
+        self._name_keys.setdefault(name, {})[key] = None
 
     def _delete_name(self, name):
         # First remove any changes involving the name
-        remove = []
-        for key in self.rdatasets:
-            if key[0] == name:
-                remove.append(key)
-        if len(remove) > 0:
-            for key in remove:
+        keys = self._name_keys.pop(name, None)
+        if keys:
+            for key in keys:
                 del self.rdatasets[key]
 
     def _delete_rdataset(self, name, rdtype, covers):
+        key = (name, rdtype, covers)
         try:
-            del self.rdatasets[(name, rdtype, covers)]
+            del self.rdatasets[key]
         except KeyError:
-            pass
+            return
+        keys = self._name_keys[name]
+        del keys[key]
+        if not keys:
+            del self._name_keys[name]
 
     def _name_exists(self, name):
-        for n, _, _ in self.rdatasets:
-            if n == name:
-                return True
-        return False
+        return name in self._name_keys
 
     def _changed(self):
         return len(self.rdatasets) > 0
