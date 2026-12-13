@@ -1166,6 +1166,16 @@ class DNSSECValidatorTestCase(unittest.TestCase):
                 when5 + 1,
             )
 
+    def testSignerNameMismatch(self):
+        bogus = dns.name.from_text("example.bogus")
+        with self.assertRaises(dns.dnssec.ValidationFailure) as cm:
+            dns.dnssec._make_rrsig_signature_data(
+                (bogus, abs_ed448_mx),
+                abs_ed448_mx_rrsig_1[0],
+                dns.name.from_text("example."),
+            )
+        self.assertEqual(str(cm.exception), "owner name is not a subdomain of signer")
+
     def testGOSTNotSupported(self):
         with self.assertRaises(dns.dnssec.ValidationFailure):
             dns.dnssec.validate(

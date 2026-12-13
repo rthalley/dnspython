@@ -6,10 +6,8 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
-* A padded response is now padded only up to the requester's maximum payload
-  size (RFC 7830 section 4).  The padding to the next 468-byte block was added
-  without that limit, so a response that fit unpadded but not padded raised
-  ``dns.exception.TooBig``, even with ``prefer_truncation=True``.
+* The DNSSEC validator now requires that the RRset's owner name is a subdomain
+  of the RRSIG's signer.  Thanks to Juhan Lee (Webin Studio).
 
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
@@ -126,6 +124,11 @@ What's New in dnspython
   value were silently dropped, so ``key3="443"`` was read as ``port="13364"``
   and ``key3=\000\053\000`` as ``port="53"``, while ``from_wire()`` rejected
   the same octets with ``FormError``.
+
+* A padded response is now padded only up to the requester's maximum payload
+  size (RFC 7830 section 4).  The padding to the next 468-byte block was added
+  without that limit, so a response that fit unpadded but not padded raised
+  ``dns.exception.TooBig``, even with ``prefer_truncation=True``.
 
 * A padded, TSIG-signed message is now padded to the requested multiple.  The
   padding is computed from the uncompressed size of the TSIG, but
