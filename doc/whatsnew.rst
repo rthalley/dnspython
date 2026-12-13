@@ -45,6 +45,9 @@ What's New in dnspython
   with, and anything keyed on the decoded text saw one name as two.  This
   affected every codec except ``dns.name.IDNA_2008_Strict``.
 
+* Building a zone from text or from a zone transfer is no longer quadratic in
+  the number of records at one owner name.  Thanks to @practiccollie.
+
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
   LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).

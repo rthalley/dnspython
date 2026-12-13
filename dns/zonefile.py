@@ -46,7 +46,10 @@ class CNAMEAndOtherData(dns.exception.DNSException):
 
 def _check_cname_and_other_data(txn, name, rdataset):
     rdataset_kind = dns.node.NodeKind.classify_rdataset(rdataset)
-    node = txn.get_node(name)
+    # We only classify the node, so use the transaction's own node rather than
+    # get_node(), which makes an immutable copy of every rdataset at the name
+    # and so makes this per-record check cost O(size of the node).
+    node = txn._get_node(name)  # pylint: disable=protected-access
     if node is None:
         # empty nodes are neutral.
         return

@@ -15,6 +15,7 @@ import dns.query
 import dns.tsigkeyring
 import dns.versioned
 import dns.xfr
+import tests.util
 
 # Some tests use a "nano nameserver" for testing.  It requires trio
 # and threading, so try to import it and if it doesn't work, skip
@@ -339,6 +340,41 @@ def test_basic_axfr_two_parts():
         assert done
     ez = dns.zone.from_text(base, "example.")
     assert z == ez
+
+
+@pytest.mark.parametrize("zone_factory", [dns.zone.Zone, dns.versioned.Zone])
+def test_axfr_many_types_at_one_name_is_linear(zone_factory):
+    # Applying a transfer with many rdatasets at one owner name must not look
+    # at every rdataset already at the node for each one added.
+    count = 2000
+    origin = dns.name.from_text("example.")
+    big = dns.name.from_text("big", None)
+    soa = dns.rrset.from_text("@", 300, "IN", "SOA", "ns h 1 2 3 4 5")
+    rrsets = [soa]
+    for rdtype in range(1000, 1000 + count):
+        rrsets.append(dns.rrset.from_text(big, 300, "IN", f"TYPE{rdtype}", "\\# 1 00"))
+    rrsets.append(soa)
+    messages = []
+    for i in range(0, len(rrsets), 500):
+        q = dns.message.make_query(origin, "AXFR")
+        m = dns.message.make_response(q)
+        m.answer = rrsets[i : i + 500]
+        wire = m.to_wire(origin=origin)
+        assert len(wire) < 65536
+        messages.append(dns.message.from_wire(wire, xfr=True, origin=origin))
+    z = zone_factory("example.")
+    with tests.util.count_node_work() as work:
+        with dns.xfr.Inbound(z, dns.rdatatype.AXFR) as xfr:
+            for m in messages:
+                done = xfr.process_message(m)
+        assert done
+    with z.reader() as txn:
+        node = txn.get_node(big)
+        assert [rds.rdtype for rds in node.rdatasets] == list(range(1000, 1000 + count))
+    # Before the fix these were each more than count * count / 2, i.e.
+    # two million.
+    assert work["match"] < 20 * count, work
+    assert work["classify"] < 20 * count, work
 
 
 def test_axfr_unexpected_origin():

@@ -15,6 +15,7 @@
 # ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+import contextlib
 import enum
 import functools
 import inspect
@@ -26,8 +27,10 @@ import dns.exception
 import dns.inet
 import dns.message
 import dns.name
+import dns.node
 import dns.query
 import dns.rdataclass
+import dns.rdataset
 import dns.rdatatype
 
 # Cache for is_internet_reachable()
@@ -166,3 +169,33 @@ def retry_on_timeout(f):
             raise dns.exception.Timeout
 
     return wrapper
+
+
+@contextlib.contextmanager
+def count_node_work():
+    """Count the per-rdataset work done on nodes while the context is active.
+
+    Yields a dictionary with the number of calls to
+    ``dns.rdataset.Rdataset.match()`` and ``dns.node.NodeKind.classify()``.
+    Tests use it to check that the work done to build a node grows linearly
+    with the number of rdatasets at the node, without depending on timing.
+    """
+    counts = {"match": 0, "classify": 0}
+    real_match = dns.rdataset.Rdataset.match
+    real_classify = dns.node.NodeKind.__dict__["classify"]
+
+    def match(self, *args, **kwargs):
+        counts["match"] += 1
+        return real_match(self, *args, **kwargs)
+
+    def classify(cls, *args, **kwargs):
+        counts["classify"] += 1
+        return real_classify.__func__(cls, *args, **kwargs)
+
+    dns.rdataset.Rdataset.match = match  # type: ignore
+    dns.node.NodeKind.classify = classmethod(classify)  # type: ignore
+    try:
+        yield counts
+    finally:
+        dns.rdataset.Rdataset.match = real_match  # type: ignore
+        dns.node.NodeKind.classify = real_classify  # type: ignore

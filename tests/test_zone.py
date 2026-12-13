@@ -37,7 +37,7 @@ import dns.rrset
 import dns.transaction
 import dns.versioned
 import dns.zone
-from tests.util import here
+from tests.util import count_node_work, here
 
 example_text = """$TTL 3600
 $ORIGIN example.
@@ -1428,6 +1428,88 @@ class ZoneTestCase(unittest.TestCase):
         xfr[0].answer.insert(-1, rrset)
         with self.assertRaises(dns.exception.FormError):
             dns.zone.from_xfr(xfr, relativize=False)
+
+    def _many_types_xfr(self, count, covered=False, per_message=500):
+        # A transfer, in several messages, with "count" rdatasets at one
+        # owner name: unassigned types, or RRSIGs covering unassigned types.
+        origin = dns.name.from_text("example.")
+        big = dns.name.from_text("big", None)
+        soa = dns.rrset.from_text("@", 300, "IN", "SOA", "ns h 1 2 3 4 5")
+        rrsets = [soa]
+        for rdtype in range(1000, 1000 + count):
+            if covered:
+                text = f"TYPE{rdtype} 8 2 300 20260101000000 20250101000000 1 @ AAAA"
+                rrset = dns.rrset.from_text(big, 300, "IN", "RRSIG", text)
+            else:
+                rrset = dns.rrset.from_text(big, 300, "IN", f"TYPE{rdtype}", "\\# 1 00")
+            rrsets.append(rrset)
+        rrsets.append(soa)
+        messages = []
+        for i in range(0, len(rrsets), per_message):
+            q = dns.message.make_query(origin, "AXFR")
+            msg = dns.message.make_response(q)
+            msg.origin = origin
+            msg.answer = rrsets[i : i + per_message]
+            # Check that this is something which can arrive on the wire.
+            wire = msg.to_wire(origin=origin)
+            self.assertLess(len(wire), 65536)
+            msg = dns.message.from_wire(wire, xfr=True, origin=origin, multi=True)
+            messages.append(msg)
+        return messages
+
+    def testZoneFromXFRManyTypesAtOneNameIsLinear(self):
+        # Building a node with many rdatasets must not look at every rdataset
+        # already at the node for each one added.
+        count = 2000
+        big = dns.name.from_text("big", None)
+        for covered in (False, True):
+            xfr = self._many_types_xfr(count, covered)
+            with count_node_work() as work:
+                z = dns.zone.from_xfr(xfr, check_origin=False)
+            node = z.nodes[big]
+            self.assertEqual(len(node.rdatasets), count)
+            if covered:
+                found = [(rds.rdtype, rds.covers) for rds in node.rdatasets]
+                expected = [
+                    (dns.rdatatype.RRSIG, rdtype)
+                    for rdtype in range(1000, 1000 + count)
+                ]
+            else:
+                found = [(rds.rdtype, rds.covers) for rds in node.rdatasets]
+                expected = [
+                    (rdtype, dns.rdatatype.NONE) for rdtype in range(1000, 1000 + count)
+                ]
+            self.assertEqual(found, expected)
+            # Before the fix these were each about count * count / 2, i.e.
+            # two million.
+            self.assertLess(work["match"], 20 * count, work)
+            self.assertLess(work["classify"], 20 * count, work)
+
+    def testZoneFromXFRManyTypesThenCNAME(self):
+        # The CNAME-and-other-data behaviour of nodes is unchanged for a node
+        # with many rdatasets: a CNAME replaces the other data, and other data
+        # replaces the CNAME.
+        count = 300
+        big = dns.name.from_text("big", None)
+        cname = dns.rrset.from_text(big, 300, "IN", "CNAME", "target")
+        nsec = dns.rrset.from_text(big, 300, "IN", "NSEC", "a CNAME NSEC")
+        xfr = self._many_types_xfr(count)
+        xfr[-1].answer[-1:-1] = [nsec, cname]
+        z = dns.zone.from_xfr(xfr, check_origin=False)
+        node = z.nodes[big]
+        self.assertEqual(
+            [rds.rdtype for rds in node.rdatasets],
+            [dns.rdatatype.NSEC, dns.rdatatype.CNAME],
+        )
+        self.assertEqual(node.classify(), dns.node.NodeKind.CNAME)
+        xfr = self._many_types_xfr(count)
+        xfr[0].answer[1:1] = [nsec, cname]
+        z = dns.zone.from_xfr(xfr, check_origin=False)
+        node = z.nodes[big]
+        self.assertEqual(len(node.rdatasets), count + 1)
+        self.assertEqual(node.rdatasets[0].rdtype, dns.rdatatype.NSEC)
+        self.assertIsNone(node.get_rdataset(dns.rdataclass.IN, dns.rdatatype.CNAME))
+        self.assertEqual(node.classify(), dns.node.NodeKind.REGULAR)
 
     def testCodec2003(self):
         z = dns.zone.from_text(
