@@ -16,6 +16,7 @@
 # ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+import copy
 import io
 import ipaddress
 import operator
@@ -367,6 +368,20 @@ class RdataTestCase(unittest.TestCase):
         p = pickle.dumps(r3)
         r4 = pickle.loads(p)
         self.assertEqual(r3, r4)
+
+    def test_pickle_and_copy_keep_fields(self):
+        for rdtype, text in [
+            ("OPENPGPKEY", "mQENBEteQDsB"),
+            ("HHIT", "gwppM2Zm"),
+            ("BRID", "owAAAYIE"),
+        ]:
+            r1 = dns.rdata.from_text("IN", rdtype, text)
+            for r2 in (
+                pickle.loads(pickle.dumps(r1)),
+                copy.copy(r1),
+                copy.deepcopy(r1),
+            ):
+                self.assertEqual(r1, r2)
 
     def test_AFSDB_properties(self):
         rd = dns.rdata.from_text(

@@ -625,6 +625,11 @@ def _make_rrsig_signature_data(
             raise ValidationFailure("relative RR name without an origin specified")
         rrname = rrname.derelativize(origin)
 
+    # RFC 4035 section 5.3.1: the RRSIG's Signer's Name MUST be the name of
+    # the zone that contains the RRset.
+    if not rrname.is_subdomain(signer):
+        raise ValidationFailure("owner name is not a subdomain of signer")
+
     name_len = len(rrname)
     if rrname.is_wild() and rrsig.labels != name_len - 2:
         raise ValidationFailure("wild owner name has wrong label length")
@@ -633,6 +638,8 @@ def _make_rrsig_signature_data(
     elif rrsig.labels < name_len - 1:
         suffix = rrname.split(rrsig.labels + 1)[1]
         rrname = dns.name.from_text("*", suffix)
+        if not rrname.is_subdomain(signer):
+            raise ValidationFailure("wildcard owner name is not a subdomain of signer")
     rrnamebuf = rrname.to_digestable()
     rrfixed = struct.pack("!HHI", rdataset.rdtype, rdataset.rdclass, rrsig.original_ttl)
     rdatas = [rdata.to_digestable(origin) for rdata in rdataset]

@@ -6,6 +6,7 @@ import pytest
 
 import dns.btreezone
 import dns.name
+import dns.rdata
 import dns.rdataclass
 import dns.rdataset
 import dns.rdatatype
@@ -13,6 +14,7 @@ import dns.rrset
 import dns.transaction
 import dns.versioned
 import dns.zone
+import dns.zonefile
 
 
 class DB(dns.transaction.TransactionManager):
@@ -768,3 +770,207 @@ def test_empty_replacement_of_empty_zone(zone_factory):
     with zone.writer(replacement=True) as txn:
         assert not txn.changed()
     assert not zone.nodes
+
+
+# Adding many records to one rdataset must not copy the rdataset for every
+# record, as that makes building an N record rdataset cost O(N^2).
+
+
+class _CopyCounter:
+    """Count the rdatas copied by rdataset clones and immutable conversions,
+    and the rdata comparisons made (a linear scan of an rdataset compares)."""
+
+    def __init__(self, monkeypatch):
+        self.copied = 0
+        self.compared = 0
+        rdata_eq = dns.rdata.Rdata.__eq__
+        clone = dns.rdataset.Rdataset._clone
+        immutable_init = dns.rdataset.ImmutableRdataset.__init__
+        counter = self
+
+        def counting_clone(self):
+            counter.copied += len(self)
+            return clone(self)
+
+        def counting_immutable_init(self, rdataset):
+            counter.copied += len(rdataset)
+            immutable_init(self, rdataset)
+
+        def counting_eq(self, other):
+            counter.compared += 1
+            return rdata_eq(self, other)
+
+        monkeypatch.setattr(dns.rdata.Rdata, "__eq__", counting_eq)
+        monkeypatch.setattr(dns.rdataset.Rdataset, "_clone", counting_clone)
+        monkeypatch.setattr(
+            dns.rdataset.ImmutableRdataset, "__init__", counting_immutable_init
+        )
+
+
+big_rrset_count = 400
+
+
+@pytest.mark.parametrize(
+    "zone_factory", [dns.zone.Zone, dns.versioned.Zone, dns.btreezone.Zone]
+)
+def test_zone_text_big_rrset_is_not_quadratic(zone_factory, monkeypatch):
+    text = "$ORIGIN example.\n$TTL 300\n@ SOA ns hostmaster 1 2 3 4 5\n@ NS ns\n"
+    text += "".join(f"big TXT {i}\n" for i in range(big_rrset_count))
+    counter = _CopyCounter(monkeypatch)
+    zone = dns.zone.from_text(text, zone_factory=zone_factory)
+    # Copying per record costs about N^2 (80000 here for each of the two
+    # copies that used to be made); a few copies of the finished rdataset is
+    # all that is needed.
+    assert counter.copied <= 4 * big_rrset_count
+    assert counter.compared <= 4 * big_rrset_count
+    rds = zone.find_rdataset("big", "TXT")
+    assert len(rds) == big_rrset_count
+    assert rds.ttl == 300
+
+
+@pytest.mark.parametrize(
+    "zone_factory", [dns.zone.Zone, dns.versioned.Zone, dns.btreezone.Zone]
+)
+def test_txn_add_big_rrset_is_not_quadratic(zone_factory, monkeypatch):
+    zone = dns.zone.from_text(example_text, zone_factory=zone_factory)
+    counter = _CopyCounter(monkeypatch)
+    with zone.writer() as txn:
+        for i in range(big_rrset_count):
+            txn.add("big", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+    assert counter.copied <= 4 * big_rrset_count
+    assert counter.compared <= 4 * big_rrset_count
+    assert len(zone.find_rdataset("big", "TXT")) == big_rrset_count
+
+
+def test_read_rrsets_big_rrset_is_not_quadratic(monkeypatch):
+    text = "".join(f"big 300 TXT {i}\n" for i in range(big_rrset_count))
+    counter = _CopyCounter(monkeypatch)
+    rrsets = dns.zonefile.read_rrsets(text, origin="example.")
+    assert counter.copied <= 4 * big_rrset_count
+    assert counter.compared <= 4 * big_rrset_count
+    assert len(rrsets) == 1
+    assert len(rrsets[0]) == big_rrset_count
+
+
+@pytest.fixture(params=[0, dns.transaction._MERGE_IN_PLACE_THRESHOLD])
+def merge_threshold(request, monkeypatch):
+    # Small rdatasets are copied rather than merged into in place; run the
+    # small tests both ways.
+    monkeypatch.setattr(dns.transaction, "_MERGE_IN_PLACE_THRESHOLD", request.param)
+    return request.param
+
+
+def test_add_merges_like_union(db, merge_threshold):
+    with db.writer() as txn:
+        txn.add("foo", 300, dns.rdata.from_text("in", "txt", '"a"'))
+        txn.add("foo", 200, dns.rdata.from_text("in", "txt", '"b"'))
+        # a duplicate, a new rdata and a lower TTL, merged in place
+        rds = dns.rdataset.from_text("in", "txt", 100, '"b"', '"c"')
+        txn.add("foo", rds)
+        txn.add("foo", 400, dns.rdata.from_text("in", "txt", '"d"'))
+        expected = dns.rdataset.from_text("in", "txt", 100, '"a"', '"b"', '"c"', '"d"')
+        got = txn.get("foo", "txt")
+        assert got == expected
+        assert got.ttl == 100
+        assert [rd.to_text() for rd in got] == ['"a"', '"b"', '"c"', '"d"']
+        # the caller's rdataset was not changed by the merge
+        assert rds == dns.rdataset.from_text("in", "txt", 100, '"b"', '"c"')
+
+
+def test_add_does_not_change_callers_rdataset(db, merge_threshold):
+    mine = dns.rdataset.from_text("in", "txt", 300, '"a"')
+    with db.writer() as txn:
+        txn.add("foo", mine)
+        for i in range(5):
+            txn.add("foo", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+        assert len(txn.get("foo", "txt")) == 6
+    assert mine == dns.rdataset.from_text("in", "txt", 300, '"a"')
+    assert len(mine) == 1
+
+
+def test_add_singleton_still_replaces(db, merge_threshold):
+    with db.writer() as txn:
+        for target in ("a.", "b.", "c.", "d."):
+            txn.add("foo", 300, dns.rdata.from_text("in", "cname", target))
+        assert txn.get("foo", "cname") == dns.rdataset.from_text(
+            "in", "cname", 300, "d."
+        )
+
+
+def test_refused_add_leaves_rdataset_unchanged(db, merge_threshold):
+    class Refused(Exception):
+        pass
+
+    def no_more_than_three(txn, name, rdataset):
+        if len(rdataset) > 3:
+            raise Refused
+
+    with db.writer() as txn:
+        txn.check_put_rdataset(no_more_than_three)
+        for i in range(3):
+            txn.add("foo", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+        with pytest.raises(Refused):
+            # also has a lower TTL and an rdata that is already there
+            txn.add("foo", dns.rdataset.from_text("in", "txt", 100, '"2"', '"3"'))
+        expected = dns.rdataset.from_text("in", "txt", 300, '"0"', '"1"', '"2"')
+        got = txn.get("foo", "txt")
+        assert got == expected
+        assert got.ttl == 300
+    with db.reader() as txn:
+        assert txn.get("foo", "txt") == expected
+
+
+def test_limiter_counts_every_add_to_one_rrset(db, merge_threshold):
+    with pytest.raises(dns.transaction.TooManyChanges):
+        with db.writer() as txn:
+            dns.transaction.TransactionLimiter(10)(txn)
+            for i in range(11):
+                txn.add("foo", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+
+
+def test_get_and_iteration_results_are_not_changed_by_later_adds(zone, merge_threshold):
+    with zone.writer() as txn:
+        for i in range(3):
+            txn.add("foo", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+        got = txn.get("foo", "txt")
+        iterated = [rds for _, rds in txn.iterate_rdatasets() if len(rds) == 3]
+        assert len(iterated) == 1
+        iterated += [rds for _, rds in txn if len(rds) == 3]
+        assert iterated[0] is iterated[1]
+        for i in range(3, 6):
+            txn.add("foo", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+        assert len(got) == 3
+        assert len(iterated[0]) == 3
+        assert len(txn.get("foo", "txt")) == 6
+
+
+@pytest.mark.parametrize("zone_factory", [dns.versioned.Zone, dns.btreezone.Zone])
+def test_big_rrset_adds_do_not_change_earlier_versions(zone_factory, merge_threshold):
+    zone = dns.zone.from_text(example_text, zone_factory=zone_factory)
+    with zone.writer() as txn:
+        txn.add("big", 300, dns.rdata.from_text("in", "txt", '"0"'))
+        txn.add("big", 300, dns.rdata.from_text("in", "txt", '"1"'))
+    with zone.reader() as old:
+        with zone.writer() as txn:
+            for i in range(2, 6):
+                txn.add("big", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+                assert len(old.get("big", "txt")) == 2
+        assert len(old.get("big", "txt")) == 2
+    with zone.reader() as new:
+        assert len(new.get("big", "txt")) == 6
+    # and a rolled back transaction leaves the committed rdataset alone
+    with zone.writer() as txn:
+        for i in range(6, 9):
+            txn.add("big", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+        txn.rollback()
+    with zone.reader() as new:
+        assert len(new.get("big", "txt")) == 6
+
+
+def test_small_rdatasets_are_not_remembered(db):
+    with db.writer() as txn:
+        for i in range(dns.transaction._MERGE_IN_PLACE_THRESHOLD - 1):
+            txn.add("foo", 300, dns.rdata.from_text("in", "txt", f'"{i}"'))
+        assert not txn._merged_rdatasets
+        txn.add("foo", 300, dns.rdata.from_text("in", "txt", '"last"'))
+        assert len(txn._merged_rdatasets) == 1

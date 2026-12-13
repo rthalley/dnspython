@@ -1,6 +1,10 @@
 import pytest
 
+import dns.name
+import dns.rdata
+import dns.rdatatype
 import dns.rrset
+import dns.zonefile
 from dns.zonefile import read_rrsets
 
 expected_mx_1 = dns.rrset.from_text("name.", 300, "in", "mx", "10 a.", "20 b.")
@@ -160,3 +164,85 @@ bar mx 10 a.
 # input5 = '''foo 30 10 a
 # bar 10 20 foo.
 #'''
+
+
+def _reader_txn():
+    manager = dns.zonefile.RRSetsReaderManager()
+    return manager, manager.writer(True)
+
+
+def test_many_owner_names_do_not_rescan_all_rdatasets(monkeypatch):
+    # Reading n records with distinct owner names used to compare every new
+    # owner name with every name already read (n^2 / 2 comparisons).  Count
+    # the comparisons instead of measuring time so the test is deterministic.
+    calls = 0
+    orig_eq = dns.name.Name.__eq__
+
+    def counting_eq(self, other):
+        nonlocal calls
+        calls += 1
+        return orig_eq(self, other)
+
+    n = 2000
+    input = "".join(f"h{i}. 300 a 192.0.2.1\n" for i in range(n))
+    monkeypatch.setattr(dns.name.Name, "__eq__", counting_eq)
+    rrsets = read_rrsets(input)
+    monkeypatch.undo()
+    assert len(rrsets) == n
+    assert rrsets[0].name == dns.name.from_text("h0.")
+    assert rrsets[-1].name == dns.name.from_text(f"h{n - 1}.")
+    # The quadratic scan needs about n * n / 2 = 2,000,000 comparisons.
+    assert calls < 50 * n
+
+
+def test_cname_and_other_data_still_detected_across_many_names():
+    input = "".join(f"h{i}. 300 a 192.0.2.1\n" for i in range(50))
+    assert len(read_rrsets(input + "h50. 300 cname target.\n")) == 51
+    with pytest.raises(dns.zonefile.CNAMEAndOtherData):
+        read_rrsets(input + "h7. 300 cname target.\n")
+    with pytest.raises(dns.zonefile.CNAMEAndOtherData):
+        read_rrsets("h7. 300 cname target.\n" + input)
+
+
+def test_reader_transaction_name_index():
+    manager, txn = _reader_txn()
+    foo = dns.name.from_text("foo.")
+    bar = dns.name.from_text("bar.")
+    with txn:
+        txn.add(foo, 300, dns.rdata.from_text("in", "a", "192.0.2.1"))
+        txn.add(bar, 300, dns.rdata.from_text("in", "a", "192.0.2.2"))
+        txn.add(foo, 300, dns.rdata.from_text("in", "mx", "10 a."))
+        txn.add(foo, 300, dns.rdata.from_text("in", "a", "192.0.2.3"))
+        assert txn.name_exists(foo)
+        assert [rds.rdtype for rds in txn.get_node(foo)] == [
+            dns.rdatatype.A,
+            dns.rdatatype.MX,
+        ]
+        assert len(txn.get(foo, "a")) == 2
+        # deleting an rdataset that is not there changes nothing
+        txn.delete(foo, "txt")
+        txn.delete(dns.name.from_text("absent."), "a")
+        assert len(txn.get_node(foo).rdatasets) == 2
+        # deleting one rdataset keeps the name while others remain
+        txn.delete(foo, "a")
+        assert txn.name_exists(foo)
+        assert [rds.rdtype for rds in txn.get_node(foo)] == [dns.rdatatype.MX]
+        # deleting the last rdataset removes the name
+        txn.delete(foo, "mx")
+        assert not txn.name_exists(foo)
+        assert txn.get_node(foo) is None
+        # a deleted name can be added again and ends up after the others
+        txn.add(foo, 300, dns.rdata.from_text("in", "a", "192.0.2.4"))
+        txn.add(foo, 300, dns.rdata.from_text("in", "mx", "20 b."))
+        txn.add(bar, 300, dns.rdata.from_text("in", "mx", "30 c."))
+        # deleting a whole name removes all of its rdatasets and nothing else
+        txn.delete(bar)
+        assert not txn.name_exists(bar)
+        assert txn.get_node(bar) is None
+        assert txn.get(bar, "a") is None
+        txn.delete(bar)
+        assert txn.name_exists(foo)
+    assert manager.rrsets == [
+        dns.rrset.from_text("foo.", 300, "in", "a", "192.0.2.4"),
+        dns.rrset.from_text("foo.", 300, "in", "mx", "20 b."),
+    ]

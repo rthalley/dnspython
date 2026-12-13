@@ -13,6 +13,9 @@ What's New in dnspython
   the HTTP client unchecked, so an ``http://`` URL silently sent the
   query in plaintext, defeating the ``verify`` default.  Such URLs now
   raise ``ValueError`` before anything is sent.
+  
+* The DNSSEC validator now requires that the RRset's owner name is a subdomain
+  of the RRSIG's signer.  Thanks to Juhan Lee (Webin Studio).
 
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
@@ -49,6 +52,11 @@ What's New in dnspython
   record therefore picked the capitalization a name was displayed or logged
   with, and anything keyed on the decoded text saw one name as two.  This
   affected every codec except ``dns.name.IDNA_2008_Strict``.
+
+* read_rrsets() no longer has quadratic CPU behavior.  Thanks to @practiccollie.
+
+* Building a zone from text or from a zone transfer is no longer quadratic in
+  the number of records at one owner name.  Thanks to @practiccollie.
 
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT

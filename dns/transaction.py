@@ -2,7 +2,7 @@
 
 import collections
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, cast
 
 import dns.exception
 import dns.name
@@ -101,6 +101,12 @@ CheckDeleteRdatasetType = Callable[
 CheckDeleteNameType = Callable[["Transaction", dns.name.Name], None]
 
 
+# Transaction.add() merges into an rdataset it created in place, instead of
+# copying it, once the rdataset has at least this many rdatas.  Copying a small
+# rdataset is cheap, and remembering every rdataset added to costs memory.
+_MERGE_IN_PLACE_THRESHOLD = 8
+
+
 class Transaction:
     def __init__(
         self,
@@ -116,6 +122,15 @@ class Transaction:
         self._check_put_rdataset: list[CheckPutRdatasetType] = []
         self._check_delete_rdataset: list[CheckDeleteRdatasetType] = []
         self._check_delete_name: list[CheckDeleteNameType] = []
+        # Rdatasets created by add() in this transaction, by (name, rdtype,
+        # covers), once they have _MERGE_IN_PLACE_THRESHOLD rdatas.  Nothing
+        # outside the transaction's own store refers to them, so later add()
+        # calls may merge into them in place instead of copying the whole
+        # rdataset for every record added.
+        self._merged_rdatasets: dict[
+            tuple[dns.name.Name, dns.rdatatype.RdataType, dns.rdatatype.RdataType],
+            dns.rdataset.Rdataset,
+        ] = {}
 
     #
     # This is the high level API
@@ -285,6 +300,9 @@ class Transaction:
 
     def __iter__(self):
         self._check_ended()
+        # The caller is about to get references to the stored rdatasets, so
+        # stop treating any of them as private to the transaction.
+        self._merged_rdatasets.clear()
         return self._iterate_rdatasets()
 
     def changed(self) -> bool:
@@ -370,6 +388,9 @@ class Transaction:
         while iterating will invalidate the iterator and may raise
         :py:exc:`RuntimeError` or fail to iterate over all entries."""
         self._check_ended()
+        # The caller is about to get references to the stored rdatasets, so
+        # stop treating any of them as private to the transaction.
+        self._merged_rdatasets.clear()
         return self._iterate_rdatasets()
 
     def iterate_names(self) -> Iterator[dns.name.Name]:
@@ -453,16 +474,48 @@ class Transaction:
             if not replace:
                 existing = self._get_rdataset(name, rdataset.rdtype, rdataset.covers)
                 if existing is not None:
+                    key = (name, rdataset.rdtype, rdataset.covers)
+                    if existing is self._merged_rdatasets.get(
+                        key
+                    ) and not dns.rdatatype.is_singleton(existing.rdtype):
+                        # The stored rdataset is one a previous add() in this
+                        # transaction made, so merge into it rather than
+                        # copying it again; copying on every add makes
+                        # building an N record rdataset cost O(N^2).
+                        self._merge_in_place(name, existing, rdataset)
+                        return
                     if isinstance(existing, dns.rdataset.ImmutableRdataset):
                         trds = dns.rdataset.Rdataset(
                             existing.rdclass, existing.rdtype, existing.covers
                         )
                         trds.update(existing)
                         existing = trds
-                    rdataset = existing.union(rdataset)
+                    rdataset = cast(dns.rdataset.Rdataset, existing.union(rdataset))
+                    self._checked_put_rdataset(name, rdataset)
+                    if len(rdataset) >= _MERGE_IN_PLACE_THRESHOLD:
+                        self._merged_rdatasets[key] = rdataset
+                    return
             self._checked_put_rdataset(name, rdataset)
         except IndexError:
             raise TypeError(f"not enough parameters to {method}")
+
+    def _merge_in_place(self, name, existing, rdataset):
+        # Merge rdataset into existing, which this transaction created and
+        # which is already in its store.  If a check or the store refuses the
+        # result, existing is put back the way it was, as the store would have
+        # been left untouched had the merge been done on a copy.
+        # (Sets have no __contains__, so look in the underlying dict; "in" on
+        # the set itself is a linear scan.)
+        added = [rd for rd in rdataset if rd not in existing.items]
+        ttl = existing.ttl
+        try:
+            existing.union_update(rdataset)
+            self._checked_put_rdataset(name, existing)
+        except Exception:
+            for rd in added:
+                existing.discard(rd)
+            existing.ttl = ttl
+            raise
 
     def _delete(self, exact, args):
         if exact:
@@ -538,6 +591,7 @@ class Transaction:
             self._end_transaction(commit)
         finally:
             self._ended = True
+            self._merged_rdatasets.clear()
 
     def _checked_put_rdataset(self, name, rdataset):
         for check in self._check_put_rdataset:
