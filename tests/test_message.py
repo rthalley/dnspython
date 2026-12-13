@@ -1086,6 +1086,24 @@ www.dnspython.org. 300 IN A 1.2.3.4
         assert r.pad == 468
         self.assertEqual(len(r.to_wire()), 468)
 
+    def test_response_padding_capped_at_request_payload(self):
+        # RFC 7830 section 4: a response is padded only as far as the
+        # requester's maximum UDP payload size allows.  Unpadded, this response
+        # is 1004 bytes; the next 468-byte block would be 1404, past 1232.
+        q = dns.message.make_query(
+            "www.example", "a", use_edns=0, payload=1232, pad=128
+        )
+        r = dns.message.make_response(q)
+        r.answer.append(
+            dns.rrset.from_text_list(
+                "www.example.", 3600, "in", "a", [f"10.0.0.{n}" for n in range(60)]
+            )
+        )
+        w = r.to_wire()
+        self.assertEqual(len(w), 1232)
+        r2 = dns.message.from_wire(w)
+        self.assertEqual(r2.answer, r.answer)
+
     def test_prefer_truncation_answer(self):
         q = dns.message.make_query("www.example", "a")
         rrs = [

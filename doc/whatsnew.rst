@@ -6,6 +6,11 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* A padded response is now padded only up to the requester's maximum payload
+  size (RFC 7830 section 4).  The padding to the next 468-byte block was added
+  without that limit, so a response that fit unpadded but not padded raised
+  ``dns.exception.TooBig``, even with ``prefer_truncation=True``.
+
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
 

@@ -220,10 +220,10 @@ class Renderer:
             opt_rdata = opt[0]
             size_without_padding = self.output.tell() + opt_size + tsig_size
             remainder = size_without_padding % pad
-            if remainder:
-                pad = b"\x00" * (pad - remainder)
-            else:
-                pad = b""
+            padding = pad - remainder if remainder else 0
+            # RFC 7830 section 4: never pad past the maximum message size.
+            padding = max(0, min(padding, self.max_size - size_without_padding))
+            pad = b"\x00" * padding
             options = list(opt_rdata.options)
             options.append(dns.edns.GenericOption(dns.edns.OptionType.PADDING, pad))
             opt = _make_opt(ttl, opt_rdata.rdclass, options)  # pyright: ignore
