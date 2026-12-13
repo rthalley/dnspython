@@ -219,19 +219,26 @@ class SyncQuicConnection(BaseQuicConnection):
     def write(self, stream, data, is_end=False):
         with self._lock:
             self._connection.send_stream_data(stream, data, is_end)
-        self._send_wakeup.send(b"\x01")
+        self._wake_worker()
 
     def send_headers(self, stream_id, headers, is_end=False):
         with self._lock:
             super().send_headers(stream_id, headers, is_end)
         if is_end:
-            self._send_wakeup.send(b"\x01")
+            self._wake_worker()
 
     def send_data(self, stream_id, data, is_end=False):
         with self._lock:
             super().send_data(stream_id, data, is_end)
         if is_end:
+            self._wake_worker()
+
+    def _wake_worker(self):
+        try:
             self._send_wakeup.send(b"\x01")
+        except OSError:
+            # close() has closed the wake-up socket, so there is no worker to wake.
+            pass
 
     def run(self):
         if self._closed:
@@ -265,6 +272,11 @@ class SyncQuicConnection(BaseQuicConnection):
             self._send_wakeup.send(b"\x01")
         if self._worker_thread is not None:
             self._worker_thread.join()
+        else:
+            # The worker closes the socket when it exits; it never ran.
+            self._socket.close()
+        self._send_wakeup.close()
+        self._receive_wakeup.close()
 
 
 class SyncQuicManager(BaseQuicManager):
