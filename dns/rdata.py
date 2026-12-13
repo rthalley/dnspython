@@ -19,6 +19,7 @@
 
 import base64
 import binascii
+import collections
 import dataclasses
 import inspect
 import io
@@ -800,8 +801,31 @@ class GenericRdata(Rdata):
 _rdata_classes: dict[tuple[dns.rdataclass.RdataClass, dns.rdatatype.RdataType], Any] = (
     {}
 )
+_rdata_classes_deque = collections.deque()
+MAX_CACHED_CLASSES = 512
 _module_prefix = "dns.rdtypes"
 _dynamic_load_allowed = True
+
+
+def _maybe_trim_rdata_classes():
+    # It's important that we take the length of _rdata_classes_deque as things in it are
+    # dynamically loaded and can be purged, but _rdata_classes might also contain
+    # registered types which should not be purged.
+    while len(_rdata_classes_deque) >= MAX_CACHED_CLASSES:
+        key = _rdata_classes_deque.popleft()
+        try:
+            del _rdata_classes[key]
+        except KeyError:
+            # It really ought to be there, but there's nothing we can do at this
+            # point!
+            pass
+
+
+def _cache_rdata_class(rdclass, rdtype, cls):
+    _maybe_trim_rdata_classes()
+    key = (rdclass, rdtype)
+    _rdata_classes[key] = cls
+    _rdata_classes_deque.append(key)
 
 
 def get_rdata_class(rdclass, rdtype, use_generic=True):
@@ -817,18 +841,19 @@ def get_rdata_class(rdclass, rdtype, use_generic=True):
                     ".".join([_module_prefix, rdclass_text, rdtype_text])
                 )
                 cls = getattr(mod, rdtype_text)
-                _rdata_classes[(rdclass, rdtype)] = cls
+                _cache_rdata_class(rdclass, rdtype, cls)
             except ImportError:
                 try:
                     mod = import_module(".".join([_module_prefix, "ANY", rdtype_text]))
                     cls = getattr(mod, rdtype_text)
-                    _rdata_classes[(dns.rdataclass.ANY, rdtype)] = cls
-                    _rdata_classes[(rdclass, rdtype)] = cls
+                    _cache_rdata_class(dns.rdataclass.ANY, rdtype, cls)
+                    _cache_rdata_class(rdclass, rdtype, cls)
                 except ImportError:
                     pass
     if not cls and use_generic:
         cls = GenericRdata
-        _rdata_classes[(rdclass, rdtype)] = cls
+        if _dynamic_load_allowed:
+            _cache_rdata_class(rdclass, rdtype, cls)
     return cls
 
 
@@ -1070,5 +1095,7 @@ def register_type(
         impclass = implementation
     else:
         impclass = getattr(implementation, rdtype_text.replace("-", "_"))
+    # Note that we do not add the class to the deque, so registered types will
+    # never be purged.
     _rdata_classes[(rdclass, rdtype)] = impclass
     dns.rdatatype.register_type(rdtype, rdtype_text, is_singleton)

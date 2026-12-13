@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The rdata implementation class cache is now bounded.  Thanks to @practiccollie
+  for reporting the issue.
+
 * DDR now validates the ``dohpath`` of a designated resolver before using it to
   build a DoH URL.  RFC 9461 section 5 says the value is a URI template encoded
   in UTF-8, but dnspython decoded it without checking, so a ``dohpath`` which
