@@ -1104,6 +1104,21 @@ www.dnspython.org. 300 IN A 1.2.3.4
         r2 = dns.message.from_wire(w)
         self.assertEqual(r2.answer, r.answer)
 
+    def test_response_copies_do_bit(self):
+        # RFC 3225 section 3: the DO bit of the query is copied in the response.
+        q = dns.message.make_query("www.example", "a", want_dnssec=True)
+        pq = dns.message.from_wire(q.to_wire())
+        r = dns.message.make_response(pq)
+        self.assertEqual(r.edns, 0)
+        self.assertTrue(r.ednsflags & dns.flags.DO)
+        rr = dns.message.from_wire(r.to_wire())
+        self.assertTrue(rr.ednsflags & dns.flags.DO)
+        q = dns.message.make_query("www.example", "a", use_edns=0)
+        pq = dns.message.from_wire(q.to_wire())
+        r = dns.message.make_response(pq)
+        self.assertEqual(r.edns, 0)
+        self.assertFalse(r.ednsflags & dns.flags.DO)
+
     def test_prefer_truncation_answer(self):
         q = dns.message.make_query("www.example", "a")
         rrs = [

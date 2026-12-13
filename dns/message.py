@@ -2021,7 +2021,10 @@ def make_response(
                 for option in query.options:
                     if option.otype == dns.edns.OptionType.PADDING:
                         pad = 468
-        response.use_edns(0, 0, our_payload, query.payload, pad=pad)
+        # The DO bit of the query is copied in the response (RFC 3225 section 3).
+        response.use_edns(
+            0, query.ednsflags & dns.flags.DO, our_payload, query.payload, pad=pad
+        )
     if query.had_tsig and query.keyring:
         assert query.mac is not None
         assert query.keyalgorithm is not None
