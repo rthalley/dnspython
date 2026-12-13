@@ -138,6 +138,11 @@ What's New in dnspython
   and ``key3=\000\053\000`` as ``port="53"``, while ``from_wire()`` rejected
   the same octets with ``FormError``.
 
+* A padded response is now padded only up to the requester's maximum payload
+  size (RFC 7830 section 4).  The padding to the next 468-byte block was added
+  without that limit, so a response that fit unpadded but not padded raised
+  ``dns.exception.TooBig``, even with ``prefer_truncation=True``.
+
 * A padded, TSIG-signed message is now padded to the requested multiple.  The
   padding is computed from the uncompressed size of the TSIG, but
   ``dns.message.Message.to_wire()`` let the renderer compress the TSIG owner
