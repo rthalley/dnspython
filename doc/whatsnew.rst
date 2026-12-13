@@ -45,6 +45,8 @@ What's New in dnspython
   with, and anything keyed on the decoded text saw one name as two.  This
   affected every codec except ``dns.name.IDNA_2008_Strict``.
 
+* read_rrsets() no longer has quadratic CPU behavior.  Thanks to @practiccollie.
+
 * Building a zone from text or from a zone transfer is no longer quadratic in
   the number of records at one owner name.  Thanks to @practiccollie.
 
