@@ -93,7 +93,7 @@ def _upper_dollarize(s):
 # does not fit, so the width cannot usefully exceed 127.  Without a limit, a
 # short line could ask for an arbitrarily long zero-padded string.
 _MAX_GENERATE_WIDTH = 127
-_generate_modifier = re.compile(r"{([+-]?\d+)(?:,(\d+)(?:,([doxXnN]))?)?}")
+_generate_modifier = re.compile(r"{([+-]?[0-9]+)(?:,([0-9]+)(?:,([doxXnN]))?)?}")
 
 
 def _generate_nibbles(value: int, width: int, base: str) -> str:
