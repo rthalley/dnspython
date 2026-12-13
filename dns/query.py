@@ -433,6 +433,18 @@ class HTTPVersion(enum.IntEnum):
     H3 = 3
 
 
+def _validate_https_url(url: str) -> None:
+    """Raise ValueError if *url* is not a valid https URL.
+
+    DNS-over-HTTPS must not silently fall back to plaintext HTTP, so
+    every DoH entry point validates the URL scheme (and that a host is
+    present) instead of handing the URL to the HTTP client unchecked.
+    """
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname is None:
+        raise ValueError(f"{url} is not a valid https URL")
+
+
 def _read_https_content(response: Any, max_size: int = MAX_HTTPS_SIZE) -> bytes:
     """Read the content of a streamed httpx2 response, raising
     ``dns.exception.TooBig`` if it is longer than *max_size* octets.
@@ -512,6 +524,8 @@ def https(
     :param http_version: Which HTTP version to use.
     :type http_version: :py:class:`dns.query.HTTPVersion`
     :rtype: :py:class:`dns.message.Message`
+    :raises ValueError: If *where* is a URL which does not use the
+        ``https`` scheme.
     :raises dns.exception.TooBig: If the response is longer than
         :py:data:`dns.query.MAX_HTTPS_SIZE` octets.
     """
@@ -527,13 +541,13 @@ def https(
             url = f"https://{where}:{port}{path}"
         elif af == socket.AF_INET6:
             url = f"https://[{where}]:{port}{path}"
+    _validate_https_url(url)
 
     extensions = {}
     if bootstrap_address is None:
         # pylint: disable=possibly-used-before-assignment
         parsed = urllib.parse.urlparse(url)
-        if parsed.hostname is None:
-            raise ValueError("no hostname in URL")
+        assert parsed.hostname is not None  # validated above
         if dns.inet.is_address(parsed.hostname):
             bootstrap_address = parsed.hostname
             extensions["sni_hostname"] = parsed.hostname

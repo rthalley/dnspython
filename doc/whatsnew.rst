@@ -6,6 +6,14 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.query.https()``, ``dns.asyncquery.https()``, and
+  ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
+  ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
+  URLs, but the query functions and ``DoHNameserver`` handed the URL to
+  the HTTP client unchecked, so an ``http://`` URL silently sent the
+  query in plaintext, defeating the ``verify`` default.  Such URLs now
+  raise ``ValueError`` before anything is sent.
+  
 * The DNSSEC validator now requires that the RRset's owner name is a subdomain
   of the RRSIG's signer.  Thanks to Juhan Lee (Webin Studio).
 

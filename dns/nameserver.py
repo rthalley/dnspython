@@ -170,6 +170,7 @@ class DoHNameserver(Nameserver):
         http_version: dns.query.HTTPVersion = dns.query.HTTPVersion.DEFAULT,
     ):
         super().__init__()
+        dns.query._validate_https_url(url)
         self.url = url
         self.bootstrap_address = bootstrap_address
         self.verify = verify

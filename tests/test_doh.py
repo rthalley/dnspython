@@ -14,6 +14,7 @@
 # WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 # ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+import asyncio
 import random
 import socket
 import unittest
@@ -27,8 +28,10 @@ try:
 except Exception:
     _have_ssl = False
 
+import dns.asyncquery
 import dns.edns
 import dns.message
+import dns.nameserver
 import dns.query
 import dns.quic
 import dns.rdatatype
@@ -195,6 +198,107 @@ class DNSOverHTTPSTestCasehttpx2(unittest.TestCase):
             if o.otype == dns.edns.OptionType.PADDING:
                 has_pad = True
         self.assertTrue(has_pad)
+
+
+class DoHURLValidationTestCase(unittest.TestCase):
+    """Non-HTTPS DoH URLs must be rejected, not sent in plaintext.
+
+    These tests use a mock transport and need no Internet access.
+    """
+
+    bad_urls = [
+        "http://127.0.0.1:8053/dns-query",
+        "ftp://127.0.0.1:8053/dns-query",
+        "127.0.0.1:8053/dns-query",
+        "https:///dns-query",
+    ]
+
+    def setUp(self):
+        self.seen = []
+
+        def handler(request):
+            self.seen.append(str(request.url))
+            q = dns.message.from_wire(request.content)
+            r = dns.message.make_response(q)
+            return httpx2.Response(
+                200,
+                content=r.to_wire(),
+                headers={"content-type": "application/dns-message"},
+            )
+
+        self.handler = handler
+
+    def make_query(self):
+        return dns.message.make_query("example.com.", dns.rdatatype.A)
+
+    @unittest.skipUnless(dns.query._have_httpx2, "httpx2 not available")
+    def test_query_https_rejects_non_https(self):
+        for url in self.bad_urls:
+            with self.subTest(url=url):
+                client = httpx2.Client(transport=httpx2.MockTransport(self.handler))
+                try:
+                    with self.assertRaises(ValueError):
+                        dns.query.https(self.make_query(), url, session=client)
+                finally:
+                    client.close()
+        self.assertEqual(self.seen, [])
+
+    @unittest.skipUnless(dns.query._have_httpx2, "httpx2 not available")
+    def test_query_https_accepts_https(self):
+        for url in [
+            "https://127.0.0.1:8053/dns-query",
+            "HTTPS://127.0.0.1:8053/dns-query",
+            "127.0.0.1",
+        ]:
+            with self.subTest(url=url):
+                client = httpx2.Client(transport=httpx2.MockTransport(self.handler))
+                try:
+                    q = self.make_query()
+                    r = dns.query.https(q, url, session=client)
+                    self.assertTrue(q.is_response(r))
+                finally:
+                    client.close()
+        self.assertTrue(all(u.startswith("https://") for u in self.seen))
+
+    @unittest.skipUnless(dns.query._have_httpx2, "httpx2 not available")
+    def test_asyncquery_https_rejects_non_https(self):
+        async def run():
+            for url in self.bad_urls:
+                client = httpx2.AsyncClient(
+                    transport=httpx2.MockTransport(self.handler)
+                )
+                try:
+                    with self.assertRaises(ValueError):
+                        await dns.asyncquery.https(
+                            self.make_query(), url, client=client
+                        )
+                finally:
+                    await client.aclose()
+            client = httpx2.AsyncClient(transport=httpx2.MockTransport(self.handler))
+            try:
+                q = self.make_query()
+                r = await dns.asyncquery.https(
+                    q, "https://127.0.0.1:8053/dns-query", client=client
+                )
+                self.assertTrue(q.is_response(r))
+            finally:
+                await client.aclose()
+
+        asyncio.run(run())
+        self.assertEqual(self.seen, ["https://127.0.0.1:8053/dns-query"])
+
+    def test_doh_nameserver_rejects_non_https(self):
+        for url in self.bad_urls:
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    dns.nameserver.DoHNameserver(url)
+        ns = dns.nameserver.DoHNameserver("HTTPS://127.0.0.1:8053/dns-query")
+        self.assertEqual(ns.url, "HTTPS://127.0.0.1:8053/dns-query")
+
+    def test_resolver_rejects_non_https(self):
+        resolver = dns.resolver.Resolver(configure=False)
+        with self.assertRaises(ValueError):
+            resolver.nameservers = ["http://127.0.0.1:8053/dns-query"]
 
 
 @unittest.skipUnless(
