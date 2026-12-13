@@ -9,6 +9,13 @@ What's New in dnspython
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
 
+* The CERT certificate type, the APL address family and prefix, the ECS
+  source and scope prefix lengths, and the offset and width of a
+  ``$GENERATE`` modifier must now be ASCII digits when read from text.
+  Python's ``int()`` also accepts non-ASCII decimal digits, a sign, and
+  underscores, so e.g. a CERT type written with an Arabic-Indic digit was
+  read as a different type, and an APL prefix of ``2_4`` was read as 24.
+
 * DDR now validates the ``dohpath`` of a designated resolver before using it to
   build a DoH URL.  RFC 9461 section 5 says the value is a URI template encoded
   in UTF-8, but dnspython decoded it without checking, so a ``dohpath`` which
