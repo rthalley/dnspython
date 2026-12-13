@@ -50,6 +50,7 @@ from dns.query import (
     _compute_times,
     _matches_destination,
     _remaining,
+    _validate_https_url,
     have_doh,
     make_ssl_context,
 )
@@ -586,13 +587,13 @@ async def https(
             url = f"https://{where}:{port}{path}"
         elif af == socket.AF_INET6:
             url = f"https://[{where}]:{port}{path}"
+    _validate_https_url(url)
 
     extensions = {}
     if bootstrap_address is None:
         # pylint: disable=possibly-used-before-assignment
         parsed = urllib.parse.urlparse(url)
-        if parsed.hostname is None:
-            raise ValueError("no hostname in URL")
+        assert parsed.hostname is not None  # validated above
         if dns.inet.is_address(parsed.hostname):
             bootstrap_address = parsed.hostname
             extensions["sni_hostname"] = parsed.hostname
