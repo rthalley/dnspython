@@ -22,6 +22,7 @@ import dns.update
 import dns.rdata
 import dns.rdataset
 import dns.tsigkeyring
+import dns.ttl
 
 
 def hextowire(hex):
@@ -340,6 +341,27 @@ class UpdateTestCase(unittest.TestCase):
         u.add("foo", 300, rd2)
         expected = dns.message.from_text(replaced_text)
         self.assertEqual(u, expected)
+
+    def test_bad_ttl(self):
+        # The TTL is converted with dns.ttl.make(), not int(), so an
+        # out-of-range or non-ASCII-digit TTL is rejected when it is set
+        # instead of crashing with a struct.error in to_wire(), and a
+        # float is not silently truncated.
+        rd = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.A, "10.0.0.1")
+        for ttl in (-5, dns.ttl.MAX_TTL + 1, "\u0661\u0660\u0660", "1_0", "+100"):
+            u = dns.update.UpdateMessage("example.", id=1)
+            with self.assertRaises(dns.ttl.BadTTL):
+                u.add("foo", ttl, rd)
+        u = dns.update.UpdateMessage("example.", id=1)
+        with self.assertRaises(ValueError):
+            u.add("foo", 300.9, rd)
+
+    def test_ttl_text(self):
+        u = dns.update.UpdateMessage("example.", id=1)
+        rd = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.A, "10.0.0.1")
+        u.add("foo", "1h", rd)
+        rrset = u.sections[dns.update.UpdateSection.UPDATE][0]
+        self.assertEqual(rrset.ttl, 3600)
 
     def test_deleted_rdata(self):
         u = dns.update.UpdateMessage("example.", id=1)
