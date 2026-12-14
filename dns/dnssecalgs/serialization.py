@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, mldsa,
 
 import dns._features
 import dns._file_util
+import dns._text_util
 import dns.dnssec
 import dns.name
 import dns.rdataset
@@ -416,7 +417,7 @@ class Key:
         public_filename = private_filename.with_suffix(".key")
 
         if match := re.fullmatch(
-            r"K(.*\.)\+(\d{3})\+(\d{5})\.private", private_filename.name
+            r"K(.*\.)\+([0-9]{3})\+([0-9]{5})\.private", private_filename.name
         ):
             expected_name = _decode_name(match.group(1))
             expected_algorithm = int(match.group(2))
@@ -509,7 +510,10 @@ class Key:
         if "label" in key_dict:
             raise InvalidKeyFormat("HSM keys not supported")
 
-        algorithm = int(key_dict["algorithm"].split(" ")[0])
+        algorithm_text = key_dict["algorithm"].split(" ")[0]
+        if not dns._text_util.is_ascii_digits(algorithm_text):
+            raise InvalidKeyFormat(f"Invalid algorithm: {algorithm_text}")
+        algorithm = int(algorithm_text)
 
         if algorithm != dnskey_rdata.algorithm:
             raise InvalidKeyFormat(
