@@ -142,6 +142,14 @@ What's New in dnspython
   degrees were checked, so such a record was accepted in text form, but
   ``from_wire()`` rejected its wire form with ``FormError``.
 
+* Names on the right-hand side of a ``$GENERATE`` line now use the IDNA codec
+  of the zone file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
+  ``dns.zone.from_file()``, or the one chosen by ``$UNICODE``, as the owner
+  names on the same line and the names of ordinary records already did.  They
+  were read with the default codec, so with ``IDNA_2003`` an ``NS`` target
+  such as ``straße`` became ``strasse`` in an ordinary record but
+  ``xn--strae-oqa`` in a generated one.
+
 * Names in a zone file read with ``$INCLUDE`` now use the IDNA codec of the
   including file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
   ``dns.zone.from_file()``, or the one chosen by ``$UNICODE``.  The included
