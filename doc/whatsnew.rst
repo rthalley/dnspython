@@ -6,8 +6,38 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.query.https()``, ``dns.asyncquery.https()``, and
+  ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
+  ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
+  URLs, but the query functions and ``DoHNameserver`` handed the URL to
+  the HTTP client unchecked, so an ``http://`` URL silently sent the
+  query in plaintext, defeating the ``verify`` default.  Such URLs now
+  raise ``ValueError`` before anything is sent.
+  
+* The DNSSEC validator now requires that the RRset's owner name is a subdomain
+  of the RRSIG's signer.  Thanks to Juhan Lee (Webin Studio).
+
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
+
+* The CERT certificate type, the APL address family and prefix, the ECS
+  source and scope prefix lengths, and the offset and width of a
+  ``$GENERATE`` modifier must now be ASCII digits when read from text.
+  Python's ``int()`` also accepts non-ASCII decimal digits, a sign, and
+  underscores, so e.g. a CERT type written with an Arabic-Indic digit was
+  read as a different type, and an APL prefix of ``2_4`` was read as 24.
+
+* The ``timeout`` and ``ndots`` values in a ``resolv.conf`` ``options``
+  line, the algorithm and key ID in a BIND private key filename, and the
+  ``Algorithm`` field of a BIND private key file must now be ASCII digits.
+  Python's ``int()`` also accepts non-ASCII decimal digits, a sign, and
+  underscores, and the filename pattern's ``\d`` matched non-ASCII digits
+  too, so e.g. ``timeout:-5`` set a negative resolver timeout, an option
+  such as ``xtimeout:7`` was read as ``timeout``, and a key filename or
+  ``Algorithm`` field written with Arabic-Indic digits was read as the
+  ASCII value.  An invalid ``resolv.conf`` value is now ignored, like any
+  other bad option value, and an invalid key filename or ``Algorithm``
+  field raises ``InvalidKeyFormat``.
 
 * DDR now validates the ``dohpath`` of a designated resolver before using it to
   build a DoH URL.  RFC 9461 section 5 says the value is a URI template encoded
@@ -31,6 +61,16 @@ What's New in dnspython
   other rdatasets and rdatas at that name were still separated by ``"\n"``,
   so ``nl="\r\n"``, or the default on Windows, gave mixed line endings.
 
+* The LOC size, horizontal precision, and vertical precision are now rounded
+  down to a value the wire format can hold when the rdata is created.  The
+  wire form of each is a single digit times a power of ten (RFC 1876 section
+  2), so ``123m`` was already sent as ``100m``, but the rdata kept 12300 cm and
+  ``to_text()`` still printed ``123.00m``.  An rdata read from text and the
+  same rdata read back from its own wire form compared equal but printed
+  different values.  The constructor now also raises ``ValueError`` for a size
+  or precision the wire format cannot hold, which previously only failed in
+  ``to_wire()``.
+
 * The IDNA codecs now lowercase an ACE label before punycode-decoding it.
   A-labels are case-insensitive (RFC 4343), and RFC 3490 section 4.2
   lowercases before decoding, but the label was decoded as received.
@@ -41,6 +81,11 @@ What's New in dnspython
   record therefore picked the capitalization a name was displayed or logged
   with, and anything keyed on the decoded text saw one name as two.  This
   affected every codec except ``dns.name.IDNA_2008_Strict``.
+
+* read_rrsets() no longer has quadratic CPU behavior.  Thanks to @practiccollie.
+
+* Building a zone from text or from a zone transfer is no longer quadratic in
+  the number of records at one owner name.  Thanks to @practiccollie.
 
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
@@ -109,6 +154,14 @@ What's New in dnspython
   degrees were checked, so such a record was accepted in text form, but
   ``from_wire()`` rejected its wire form with ``FormError``.
 
+* Names on the right-hand side of a ``$GENERATE`` line now use the IDNA codec
+  of the zone file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
+  ``dns.zone.from_file()``, or the one chosen by ``$UNICODE``, as the owner
+  names on the same line and the names of ordinary records already did.  They
+  were read with the default codec, so with ``IDNA_2003`` an ``NS`` target
+  such as ``straße`` became ``strasse`` in an ordinary record but
+  ``xn--strae-oqa`` in a generated one.
+
 * Names in a zone file read with ``$INCLUDE`` now use the IDNA codec of the
   including file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
   ``dns.zone.from_file()``, or the one chosen by ``$UNICODE``.  The included
@@ -121,6 +174,16 @@ What's New in dnspython
   value were silently dropped, so ``key3="443"`` was read as ``port="13364"``
   and ``key3=\000\053\000`` as ``port="53"``, while ``from_wire()`` rejected
   the same octets with ``FormError``.
+
+* ``dns.message.make_response()`` now copies the DO bit of the query into
+  the response, as RFC 3225 section 3 requires.  The response's EDNS flags
+  were always 0, so a server built on ``make_response()`` answered a query
+  with DO set with DO clear.
+
+* A padded response is now padded only up to the requester's maximum payload
+  size (RFC 7830 section 4).  The padding to the next 468-byte block was added
+  without that limit, so a response that fit unpadded but not padded raised
+  ``dns.exception.TooBig``, even with ``prefer_truncation=True``.
 
 * A padded, TSIG-signed message is now padded to the requested multiple.  The
   padding is computed from the uncompressed size of the TSIG, but
