@@ -27,6 +27,18 @@ What's New in dnspython
   underscores, so e.g. a CERT type written with an Arabic-Indic digit was
   read as a different type, and an APL prefix of ``2_4`` was read as 24.
 
+* The ``timeout`` and ``ndots`` values in a ``resolv.conf`` ``options``
+  line, the algorithm and key ID in a BIND private key filename, and the
+  ``Algorithm`` field of a BIND private key file must now be ASCII digits.
+  Python's ``int()`` also accepts non-ASCII decimal digits, a sign, and
+  underscores, and the filename pattern's ``\d`` matched non-ASCII digits
+  too, so e.g. ``timeout:-5`` set a negative resolver timeout, an option
+  such as ``xtimeout:7`` was read as ``timeout``, and a key filename or
+  ``Algorithm`` field written with Arabic-Indic digits was read as the
+  ASCII value.  An invalid ``resolv.conf`` value is now ignored, like any
+  other bad option value, and an invalid key filename or ``Algorithm``
+  field raises ``InvalidKeyFormat``.
+
 * DDR now validates the ``dohpath`` of a designated resolver before using it to
   build a DoH URL.  RFC 9461 section 5 says the value is a URI template encoded
   in UTF-8, but dnspython decoded it without checking, so a ``dohpath`` which
