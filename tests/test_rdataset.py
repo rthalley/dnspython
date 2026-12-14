@@ -8,6 +8,7 @@ import dns.rdata
 import dns.rdataclass
 import dns.rdataset
 import dns.rdatatype
+import dns.ttl
 
 
 class RdatasetTestCase(unittest.TestCase):
@@ -42,6 +43,23 @@ class RdatasetTestCase(unittest.TestCase):
         rd2 = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.AAAA, "::1")
         rds.add(rd1, 30)
         self.assertRaises(dns.rdataset.IncompatibleTypes, lambda: rds.add(rd2, 30))
+
+    def testBadTTL(self):
+        # An out-of-range TTL must be rejected when it is set, not stored
+        # and left to crash with a struct.error in to_wire().
+        rd = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.A, "10.0.0.1")
+        for ttl in (-5, dns.ttl.MAX_TTL + 1):
+            with self.assertRaises(dns.ttl.BadTTL):
+                dns.rdataset.Rdataset(dns.rdataclass.IN, dns.rdatatype.A, ttl=ttl)
+            rds = dns.rdataset.Rdataset(dns.rdataclass.IN, dns.rdatatype.A)
+            with self.assertRaises(dns.ttl.BadTTL):
+                rds.add(rd, ttl)
+            with self.assertRaises(dns.ttl.BadTTL):
+                dns.rdataset.from_text("in", "a", ttl, "10.0.0.1")
+
+    def testTTLString(self):
+        rds = dns.rdataset.Rdataset(dns.rdataclass.IN, dns.rdatatype.A, ttl="300")
+        self.assertEqual(rds.ttl, 300)
 
     def testDifferingCovers(self):
         rds = dns.rdataset.Rdataset(
