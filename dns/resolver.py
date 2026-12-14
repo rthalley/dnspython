@@ -30,6 +30,7 @@ from urllib.parse import urlparse
 
 import dns._ddr
 import dns._file_util
+import dns._text_util
 import dns.edns
 import dns.exception
 import dns.inet
@@ -1035,16 +1036,20 @@ class BaseResolver:
                             self.rotate = True
                         elif opt == "edns0":
                             self.use_edns()
-                        elif "timeout" in opt:
-                            try:
-                                self.timeout = int(opt.split(":")[1])
-                            except (ValueError, IndexError):
-                                pass
-                        elif "ndots" in opt:
-                            try:
-                                self.ndots = int(opt.split(":")[1])
-                            except (ValueError, IndexError):
-                                pass
+                        elif opt.startswith("timeout:"):
+                            value = opt.split(":")[1]
+                            if dns._text_util.is_ascii_digits(value):
+                                try:
+                                    self.timeout = int(value)
+                                except ValueError:
+                                    pass
+                        elif opt.startswith("ndots:"):
+                            value = opt.split(":")[1]
+                            if dns._text_util.is_ascii_digits(value):
+                                try:
+                                    self.ndots = int(value)
+                                except ValueError:
+                                    pass
         if len(nameservers) == 0:
             raise NoResolverConfiguration("no nameservers")
         # Assigning directly instead of appending means we invoke the
