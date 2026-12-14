@@ -4,6 +4,7 @@
 # str.isdecimal() and int() also accept non-ASCII decimal digits, such as
 # U+0661 ARABIC-INDIC DIGIT ONE, so each of these inputs used to be accepted.
 
+import io
 import socket
 
 import pytest
@@ -18,6 +19,7 @@ import dns.inet
 import dns.message
 import dns.rdata
 import dns.rdatatype
+import dns.resolver
 import dns.tokenizer
 import dns.ttl
 import dns.zone
@@ -199,3 +201,45 @@ def test_generate_modifier(modifier):
     )
     with pytest.raises(dns.exception.SyntaxError):
         dns.zone.from_text(zone, "example.")
+
+
+def _resolver_with_options(options):
+    resolver = dns.resolver.Resolver(configure=False)
+    resolver.read_resolv_conf(io.StringIO(f"nameserver 10.0.0.1\noptions {options}\n"))
+    return resolver
+
+
+@pytest.mark.parametrize("value", [ONE, "1" + ONE, "+1", "-1", "1_0", "0x10"])
+def test_resolv_conf_timeout(value):
+    # An invalid timeout is ignored, like any other bad option value, so
+    # the default is kept.
+    assert _resolver_with_options(f"timeout:{value}").timeout == 2.0
+
+
+@pytest.mark.parametrize("value", [ONE, "1" + ONE, "+1", "-1", "1_0", "0x10"])
+def test_resolv_conf_ndots(value):
+    assert _resolver_with_options(f"ndots:{value}").ndots is None
+
+
+def test_resolv_conf_timeout_and_ndots():
+    resolver = _resolver_with_options("timeout:5 ndots:3")
+    assert resolver.timeout == 5
+    assert resolver.ndots == 3
+
+
+@pytest.mark.parametrize("options", ["xtimeout:7", "xndots:7"])
+def test_resolv_conf_option_name(options):
+    # The option name must match exactly; an unknown option which merely
+    # contains "timeout" or "ndots" is ignored.
+    resolver = _resolver_with_options(options)
+    assert resolver.timeout == 2.0
+    assert resolver.ndots is None
+
+
+def test_resolv_conf_huge_value():
+    # int() refuses digit strings longer than sys.get_int_max_str_digits()
+    # with a ValueError; such a value is ignored like any other bad one.
+    resolver = _resolver_with_options("timeout:" + "9" * 5000)
+    assert resolver.timeout == 2.0
+    resolver = _resolver_with_options("ndots:" + "9" * 5000)
+    assert resolver.ndots is None
