@@ -51,6 +51,19 @@ keyring_file_4 = {
     )
 }
 
+# A 64 octet secret, the size tsig-keygen generates for hmac-sha512.  Its base64
+# form is 88 characters, which is more than one MIME base64 line holds.
+long_text_keyring = {
+    "keyname.": (
+        "hmac-sha512.",
+        "WklIGweRJDBzgYJAfFAt3ln7NJAyz66W56/fpoeepVn5yqs3i3iiXFIS6GXpuFw0TyRfADBcnap8Vvl7TokfYA==",
+    )
+}
+
+old_long_text_keyring = {
+    "keyname.": "WklIGweRJDBzgYJAfFAt3ln7NJAyz66W56/fpoeepVn5yqs3i3iiXFIS6GXpuFw0TyRfADBcnap8Vvl7TokfYA=="
+}
+
 TEST_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -125,3 +138,21 @@ class TSIGKeyRingTestCase(unittest.TestCase):
             keyring = dns.tsigkeyring.from_file(
                 os.path.join(TEST_DIR, "./tsigkeys/5.key")
             )
+
+    def test_to_text_long_secret(self):
+        """a secret longer than one base64 line stays a single base64 token"""
+        tkeyring = dns.tsigkeyring.to_text(dns.tsigkeyring.from_text(long_text_keyring))
+        self.assertEqual(tkeyring, long_text_keyring)
+        secret = tkeyring["keyname."][1]
+        self.assertNotIn("\n", secret)
+        base64.b64decode(secret.encode(), validate=True)
+
+    def test_old_to_text_long_secret(self):
+        """the same, for the old keyring format whose values are the secrets"""
+        tkeyring = dns.tsigkeyring.to_text(
+            dns.tsigkeyring.from_text(old_long_text_keyring)
+        )
+        self.assertEqual(tkeyring, old_long_text_keyring)
+        secret = tkeyring["keyname."]
+        self.assertNotIn("\n", secret)
+        base64.b64decode(secret.encode(), validate=True)
