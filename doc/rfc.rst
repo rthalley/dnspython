@@ -87,6 +87,9 @@ DNSSEC RFCs
 `RFC 2536 <https://tools.ietf.org/html/rfc2536>`_
     DSA KEYs and SIGs in the Domain Name System (DNS).
 
+`RFC 3225 <https://tools.ietf.org/html/rfc3225>`_
+    Indicating Resolver Support of DNSSEC.  [the DO bit]
+
 `RFC 4033 <https://tools.ietf.org/html/rfc4033>`_
     Introduction and requirements.
 

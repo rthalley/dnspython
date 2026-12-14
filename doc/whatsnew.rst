@@ -138,6 +138,11 @@ What's New in dnspython
   and ``key3=\000\053\000`` as ``port="53"``, while ``from_wire()`` rejected
   the same octets with ``FormError``.
 
+* ``dns.message.make_response()`` now copies the DO bit of the query into
+  the response, as RFC 3225 section 3 requires.  The response's EDNS flags
+  were always 0, so a server built on ``make_response()`` answered a query
+  with DO set with DO clear.
+
 * A padded response is now padded only up to the requester's maximum payload
   size (RFC 7830 section 4).  The padding to the next 468-byte block was added
   without that limit, so a response that fit unpadded but not padded raised
