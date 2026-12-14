@@ -88,7 +88,9 @@ def to_text(keyring: dict[dns.name.Name, Any]) -> dict[str, Any]:
     textring = {}
 
     def b64encode(secret):
-        return base64.encodebytes(secret).decode().rstrip()
+        # Not encodebytes(), which wraps at 76 characters, as the result must be
+        # a single base64 token.
+        return base64.b64encode(secret).decode()
 
     for name, key in keyring.items():
         tname = name.to_text()
