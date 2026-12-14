@@ -6,6 +6,16 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.dnssec.sign_zone()`` now stores the RRSIG signer name and the NSEC
+  next name with the relativity of the zone it is signing.  Both were taken
+  from ``zone.origin``, which is always absolute, so signing a relativized
+  zone (the default for ``dns.zone.from_text()`` and
+  ``dns.zone.from_file()``) left absolute names in rdata that the rest of the
+  zone keeps relative.  A zone was therefore not equal to itself written out
+  and read back, and ``dns.dnssec.validate()``, which looks the signer up in
+  the key dictionary verbatim, could validate the reloaded zone but not the
+  one in memory.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
