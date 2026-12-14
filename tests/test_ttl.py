@@ -56,3 +56,21 @@ class TTLTestCase(unittest.TestCase):
         for text in ("\u00b2", "1\u00b2", "\u00b2w", "1\u00b2s", "\u1369"):
             with self.assertRaises(dns.ttl.BadTTL):
                 dns.ttl.from_text(text)
+
+    def test_make_int(self):
+        self.assertEqual(dns.ttl.make(0), 0)
+        self.assertEqual(dns.ttl.make(300), 300)
+        self.assertEqual(dns.ttl.make(dns.ttl.MAX_TTL), dns.ttl.MAX_TTL)
+
+    def test_make_int_out_of_range(self):
+        for value in (-1, dns.ttl.MAX_TTL + 1):
+            with self.assertRaises(dns.ttl.BadTTL):
+                dns.ttl.make(value)
+
+    def test_make_str(self):
+        self.assertEqual(dns.ttl.make("300"), 300)
+        self.assertEqual(dns.ttl.make("1h"), 3600)
+
+    def test_make_bad_type(self):
+        with self.assertRaises(ValueError):
+            dns.ttl.make(1.5)
