@@ -853,6 +853,54 @@ class DNSSECKey(unittest.TestCase):
             ):
                 Key.from_bind(private_filename)
 
+    def test_from_bind_non_ascii_digit_filename(self):
+        """The algorithm and key ID in a BIND filename are ASCII digits.
+
+        The filename pattern used ``\\d``, which also matches non-ASCII
+        decimal digits, and ``int()`` then read them as the ASCII values,
+        so a filename written with Arabic-Indic digits loaded the key.
+        """
+
+        for private_name in (
+            "Kexample.com.+\u0660\u0661\u0665+63713.private",
+            "Kexample.com.+015+\u0666\u0663\u0667\u0661\u0663.private",
+        ):
+            with self.subTest(private_name=private_name):
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    private_filename = self._copy_bind_key(temp_dir, private_name)
+                    with self.assertRaisesRegex(
+                        dns.exception.InvalidKeyFormat, "Invalid private key filename"
+                    ):
+                        Key.from_bind(private_filename)
+
+    def test_from_bind_non_ascii_algorithm(self):
+        """The Algorithm field of a BIND private key file is ASCII digits.
+
+        ``int()`` also accepts non-ASCII decimal digits, a sign, and
+        underscores, so each of these values used to be read as 15.
+        """
+
+        source = KEYS_DIRECTORY / "Kexample.com.+015+63713.private"
+        private_data = source.read_bytes()
+        assert b"Algorithm: 15" in private_data
+        for algorithm in ("\u0661\u0665", "+15", "1_5"):
+            with self.subTest(algorithm=algorithm):
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    private_filename = Path(temp_dir) / source.name
+                    private_filename.write_bytes(
+                        private_data.replace(
+                            b"Algorithm: 15",
+                            f"Algorithm: {algorithm}".encode(),
+                        )
+                    )
+                    private_filename.with_suffix(".key").write_bytes(
+                        source.with_suffix(".key").read_bytes()
+                    )
+                    with self.assertRaisesRegex(
+                        dns.exception.InvalidKeyFormat, "Invalid algorithm"
+                    ):
+                        Key.from_bind(private_filename)
+
     def test_from_bind_name_mismatch(self):
         """Test that a key with a mismatched name raises an error."""
 

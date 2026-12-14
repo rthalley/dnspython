@@ -4,12 +4,14 @@
 # str.isdecimal() and int() also accept non-ASCII decimal digits, such as
 # U+0661 ARABIC-INDIC DIGIT ONE, so each of these inputs used to be accepted.
 
+import io
 import socket
 
 import pytest
 
 import dns._text_util
 import dns.e164
+import dns.edns
 import dns.exception
 import dns.flags
 import dns.grange
@@ -17,8 +19,10 @@ import dns.inet
 import dns.message
 import dns.rdata
 import dns.rdatatype
+import dns.resolver
 import dns.tokenizer
 import dns.ttl
+import dns.zone
 from dns.rdtypes.rrsigbase import BadSigTime, sigtime_to_posixtime
 
 ONE = "\u0661"  # ARABIC-INDIC DIGIT ONE
@@ -153,3 +157,89 @@ def test_message_no_ttl():
 def test_svcb_port(port):
     with pytest.raises(dns.exception.SyntaxError):
         dns.rdata.from_text("IN", "SVCB", f"1 . port={port}")
+
+
+@pytest.mark.parametrize("ctype", [ONE, "1" + ONE, "+1", "1_0"])
+def test_cert(ctype):
+    with pytest.raises(dns.exception.SyntaxError):
+        dns.rdata.from_text("IN", "CERT", f"{ctype} 12345 8 AAECAwQFBg==")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{ONE}:192.0.2.0/24",
+        "1:192.0.2.0/2" + ONE,
+        "+1:192.0.2.0/24",
+        "1:192.0.2.0/2_4",
+    ],
+)
+def test_apl(text):
+    with pytest.raises(dns.exception.SyntaxError):
+        dns.rdata.from_text("IN", "APL", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1.2.3.4/2" + ONE,
+        "1.2.3.4/+24",
+        "1.2.3.4/2_4",
+        "ECS 1.2.3.4/24 scope/" + ONE,
+    ],
+)
+def test_ecs(text):
+    with pytest.raises(ValueError):
+        dns.edns.ECSOption.from_text(text)
+
+
+@pytest.mark.parametrize("modifier", ["${+" + ONE + "}", "${0," + ONE + "}"])
+def test_generate_modifier(modifier):
+    zone = (
+        "@ 3600 IN SOA foo bar 1 2 3 4 5\n"
+        f"$GENERATE 1-2 host{modifier} 3600 A 10.0.0.$\n"
+    )
+    with pytest.raises(dns.exception.SyntaxError):
+        dns.zone.from_text(zone, "example.")
+
+
+def _resolver_with_options(options):
+    resolver = dns.resolver.Resolver(configure=False)
+    resolver.read_resolv_conf(io.StringIO(f"nameserver 10.0.0.1\noptions {options}\n"))
+    return resolver
+
+
+@pytest.mark.parametrize("value", [ONE, "1" + ONE, "+1", "-1", "1_0", "0x10"])
+def test_resolv_conf_timeout(value):
+    # An invalid timeout is ignored, like any other bad option value, so
+    # the default is kept.
+    assert _resolver_with_options(f"timeout:{value}").timeout == 2.0
+
+
+@pytest.mark.parametrize("value", [ONE, "1" + ONE, "+1", "-1", "1_0", "0x10"])
+def test_resolv_conf_ndots(value):
+    assert _resolver_with_options(f"ndots:{value}").ndots is None
+
+
+def test_resolv_conf_timeout_and_ndots():
+    resolver = _resolver_with_options("timeout:5 ndots:3")
+    assert resolver.timeout == 5
+    assert resolver.ndots == 3
+
+
+@pytest.mark.parametrize("options", ["xtimeout:7", "xndots:7"])
+def test_resolv_conf_option_name(options):
+    # The option name must match exactly; an unknown option which merely
+    # contains "timeout" or "ndots" is ignored.
+    resolver = _resolver_with_options(options)
+    assert resolver.timeout == 2.0
+    assert resolver.ndots is None
+
+
+def test_resolv_conf_huge_value():
+    # int() refuses digit strings longer than sys.get_int_max_str_digits()
+    # with a ValueError; such a value is ignored like any other bad one.
+    resolver = _resolver_with_options("timeout:" + "9" * 5000)
+    assert resolver.timeout == 2.0
+    resolver = _resolver_with_options("ndots:" + "9" * 5000)
+    assert resolver.ndots is None
