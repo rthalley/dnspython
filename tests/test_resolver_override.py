@@ -3,6 +3,7 @@
 import socket
 import sys
 import unittest
+from unittest.mock import patch
 
 import dns.name
 import dns.rdataclass
@@ -238,6 +239,17 @@ class OverrideSystemResolverUsingFakeResolverTestCase(unittest.TestCase):
     def test_gethostbyaddr_of_name_fails(self):
         with self.assertRaises(socket.gaierror):
             socket.gethostbyaddr("bogus")
+
+    def test_getnameinfo_port_without_service_name(self):
+        # A port with no service name is returned as a number, as the
+        # system's getnameinfo() does.
+        with patch("socket.getservbyport", side_effect=OSError("not found")):
+            info = socket.getnameinfo(("192.0.2.1", 61000), socket.NI_NUMERICHOST)
+            self.assertEqual(info, ("192.0.2.1", "61000"))
+            info = socket.getnameinfo(
+                ("192.0.2.1", 61000), socket.NI_NUMERICHOST | socket.NI_DGRAM
+            )
+            self.assertEqual(info, ("192.0.2.1", "61000"))
 
 
 @unittest.skipIf(not tests.util.is_internet_reachable(), "Internet not reachable")
