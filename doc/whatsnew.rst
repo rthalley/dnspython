@@ -49,6 +49,16 @@ What's New in dnspython
   other rdatasets and rdatas at that name were still separated by ``"\n"``,
   so ``nl="\r\n"``, or the default on Windows, gave mixed line endings.
 
+* The LOC size, horizontal precision, and vertical precision are now rounded
+  down to a value the wire format can hold when the rdata is created.  The
+  wire form of each is a single digit times a power of ten (RFC 1876 section
+  2), so ``123m`` was already sent as ``100m``, but the rdata kept 12300 cm and
+  ``to_text()`` still printed ``123.00m``.  An rdata read from text and the
+  same rdata read back from its own wire form compared equal but printed
+  different values.  The constructor now also raises ``ValueError`` for a size
+  or precision the wire format cannot hold, which previously only failed in
+  ``to_wire()``.
+
 * The IDNA codecs now lowercase an ACE label before punycode-decoding it.
   A-labels are case-insensitive (RFC 4343), and RFC 3490 section 4.2
   lowercases before decoding, but the label was decoded as received.
