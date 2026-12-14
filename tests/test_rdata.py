@@ -86,6 +86,25 @@ class RdataTestCase(unittest.TestCase):
         self.assertEqual(dns.rdatatype.from_text("ctxt"), CTXT)
         self.assertEqual(dns.rdatatype.RdataType.make("ctxt"), CTXT)
 
+    def test_registered_types_are_not_purged(self):
+        PTXT1 = 64004
+        PTXT2 = 64005
+
+        class PTXTImp(dns.rdtypes.txtbase.TXTBase):
+            """Test TXT-like record"""
+
+        # PTXT2 is already cached as an unknown type when it is registered.
+        dns.rdata.get_rdata_class(dns.rdataclass.IN, PTXT2)
+        dns.rdata.register_type(PTXTImp, PTXT1, "PTXT1")
+        dns.rdata.register_type(PTXTImp, PTXT2, "PTXT2")
+        # Fill the class cache with other unknown types.
+        for rdtype in range(60000, 60000 + dns.rdata.MAX_CACHED_CLASSES):
+            dns.rdata.get_rdata_class(dns.rdataclass.IN, rdtype)
+        for rdtype in (PTXT1, PTXT2):
+            with self.subTest(rdtype=rdtype):
+                rdata = dns.rdata.from_text(dns.rdataclass.IN, rdtype, "hello world")
+                self.assertEqual(rdata.strings, (b"hello", b"world"))
+
     def test_module_reregistration(self):
         def bad():
             TTXTTWO = dns.rdatatype.TXT
