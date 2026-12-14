@@ -19,6 +19,7 @@ import binascii
 import codecs
 import struct
 
+import dns._text_util
 import dns.exception
 import dns.immutable
 import dns.ipv4
@@ -116,8 +117,12 @@ class APL(dns.rdata.Rdata):
             else:
                 negation = False
             family, rest = item.split(":", 1)
+            if not dns._text_util.is_ascii_digits(family):
+                raise dns.exception.SyntaxError(f"invalid APL family: {family}")
             family = int(family)
             address, prefix = rest.split("/", 1)
+            if not dns._text_util.is_ascii_digits(prefix):
+                raise dns.exception.SyntaxError(f"invalid APL prefix: {prefix}")
             prefix = int(prefix)
             item = APLItem(family, negation, address, prefix)
             items.append(item)

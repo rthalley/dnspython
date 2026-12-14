@@ -10,6 +10,7 @@ import pytest
 
 import dns._text_util
 import dns.e164
+import dns.edns
 import dns.exception
 import dns.flags
 import dns.grange
@@ -19,6 +20,7 @@ import dns.rdata
 import dns.rdatatype
 import dns.tokenizer
 import dns.ttl
+import dns.zone
 from dns.rdtypes.rrsigbase import BadSigTime, sigtime_to_posixtime
 
 ONE = "\u0661"  # ARABIC-INDIC DIGIT ONE
@@ -153,3 +155,47 @@ def test_message_no_ttl():
 def test_svcb_port(port):
     with pytest.raises(dns.exception.SyntaxError):
         dns.rdata.from_text("IN", "SVCB", f"1 . port={port}")
+
+
+@pytest.mark.parametrize("ctype", [ONE, "1" + ONE, "+1", "1_0"])
+def test_cert(ctype):
+    with pytest.raises(dns.exception.SyntaxError):
+        dns.rdata.from_text("IN", "CERT", f"{ctype} 12345 8 AAECAwQFBg==")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{ONE}:192.0.2.0/24",
+        "1:192.0.2.0/2" + ONE,
+        "+1:192.0.2.0/24",
+        "1:192.0.2.0/2_4",
+    ],
+)
+def test_apl(text):
+    with pytest.raises(dns.exception.SyntaxError):
+        dns.rdata.from_text("IN", "APL", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1.2.3.4/2" + ONE,
+        "1.2.3.4/+24",
+        "1.2.3.4/2_4",
+        "ECS 1.2.3.4/24 scope/" + ONE,
+    ],
+)
+def test_ecs(text):
+    with pytest.raises(ValueError):
+        dns.edns.ECSOption.from_text(text)
+
+
+@pytest.mark.parametrize("modifier", ["${+" + ONE + "}", "${0," + ONE + "}"])
+def test_generate_modifier(modifier):
+    zone = (
+        "@ 3600 IN SOA foo bar 1 2 3 4 5\n"
+        f"$GENERATE 1-2 host{modifier} 3600 A 10.0.0.$\n"
+    )
+    with pytest.raises(dns.exception.SyntaxError):
+        dns.zone.from_text(zone, "example.")

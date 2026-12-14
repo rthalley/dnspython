@@ -23,6 +23,7 @@ import socket
 import struct
 from typing import Any, Self
 
+import dns._text_util
 import dns.enum
 import dns.inet
 import dns.ipv4
@@ -321,16 +322,14 @@ class ECSOption(Option):  # lgtm[py/missing-equals]
             address, tsrclen, tscope = ecs_text.split("/")
         else:
             raise ValueError(f'could not parse ECS from "{text}"')
-        try:
-            scope = int(tscope)
-        except ValueError:
+        if not dns._text_util.is_ascii_digits(tscope):
             raise ValueError("invalid scope " + f'"{tscope}": scope must be an integer')
-        try:
-            srclen = int(tsrclen)
-        except ValueError:
+        scope = int(tscope)
+        if not dns._text_util.is_ascii_digits(tsrclen):
             raise ValueError(
                 "invalid srclen " + f'"{tsrclen}": srclen must be an integer'
             )
+        srclen = int(tsrclen)
         return ECSOption(address, srclen, scope)
 
     def to_wire(self, file: Any | None = None) -> bytes | None:

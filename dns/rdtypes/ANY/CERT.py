@@ -18,6 +18,7 @@
 import base64
 import struct
 
+import dns._text_util
 import dns.dnssectypes
 import dns.exception
 import dns.immutable
@@ -55,6 +56,8 @@ def _ctype_from_text(what: str) -> int:
     v = _ctype_by_name.get(what)
     if v is not None:
         return v
+    if not dns._text_util.is_ascii_digits(what):
+        raise ValueError(f"invalid certificate type: {what}")
     return int(what)
 
 
