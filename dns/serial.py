@@ -5,16 +5,35 @@
 
 class Serial:
     def __init__(self, value: int, bits: int = 32):
+        if not isinstance(value, int):
+            raise TypeError("serial value must be an int")
+        if not isinstance(bits, int):
+            raise TypeError("serial bits must be an int")
+        if bits < 1:
+            raise ValueError("serial bits must be a positive int")
         self.value = value % 2**bits
         self.bits = bits
 
     def __repr__(self):
         return f"dns.serial.Serial({self.value}, {self.bits})"
 
-    def __eq__(self, other):
+    def _coerce(self, other):
+        # An int operand is comparable only when it lies within the serial
+        # number space.  Wrapping an out-of-range int modulo 2**bits would
+        # make it compare equal to a Serial whose hash differs from the
+        # int's hash, breaking the hash/equality contract that dicts and
+        # sets rely on.
         if isinstance(other, int):
-            other = Serial(other, self.bits)
-        elif not isinstance(other, Serial) or other.bits != self.bits:
+            if 0 <= other < 2**self.bits:
+                return Serial(other, self.bits)
+            return NotImplemented
+        if isinstance(other, Serial) and other.bits == self.bits:
+            return other
+        return NotImplemented
+
+    def __eq__(self, other):
+        other = self._coerce(other)
+        if other is NotImplemented:
             return NotImplemented
         return self.value == other.value
 
@@ -22,16 +41,14 @@ class Serial:
         return hash(self.value)
 
     def __ne__(self, other):
-        if isinstance(other, int):
-            other = Serial(other, self.bits)
-        elif not isinstance(other, Serial) or other.bits != self.bits:
+        other = self._coerce(other)
+        if other is NotImplemented:
             return NotImplemented
         return self.value != other.value
 
     def __lt__(self, other):
-        if isinstance(other, int):
-            other = Serial(other, self.bits)
-        elif not isinstance(other, Serial) or other.bits != self.bits:
+        other = self._coerce(other)
+        if other is NotImplemented:
             return NotImplemented
         if self.value < other.value and other.value - self.value < 2 ** (self.bits - 1):
             return True
@@ -46,9 +63,8 @@ class Serial:
         return self == other or self < other
 
     def __gt__(self, other):
-        if isinstance(other, int):
-            other = Serial(other, self.bits)
-        elif not isinstance(other, Serial) or other.bits != self.bits:
+        other = self._coerce(other)
+        if other is NotImplemented:
             return NotImplemented
         if self.value < other.value and other.value - self.value > 2 ** (self.bits - 1):
             return True
