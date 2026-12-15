@@ -6,6 +6,12 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.flags.from_text()`` and ``dns.flags.edns_from_text()`` now reject
+  ``FLAGn`` tokens naming a bit above 15.  The header flags and EDNS flags
+  fields are 16 bits wide, but the parser accepted any ``n``, producing a
+  flags value that could not be packed into the wire format (and, for a
+  huge ``n``, a giant integer).  Such tokens now raise ``ValueError``.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
