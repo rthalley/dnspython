@@ -124,6 +124,22 @@ def convert_jwk_to_bind(keyfile: Path) -> None:
         print(f"Converted {keyfile} to {output_filename}")
 
 
+@app.command(name="key-to-pem")
+def convert_key_to_pem(keyfile: Path) -> None:
+    """Convert a key to PEM."""
+
+    key = read_key(keyfile)
+
+    output_filename = keyfile.with_suffix(".pem")
+
+    with open(output_filename, "wb") as fp:
+        if key.private is not None:
+            fp.write(key.private.to_pem())
+        else:
+            fp.write(key.public.to_pem())
+        print(f"Converted {keyfile} to {output_filename}")
+
+
 @app.command(name="key-to-dnskey")
 def convert_key_to_dnskey(keyfile: Path, cdnskey: bool = False) -> None:
     """Convert a JWK to a DNSKEY/CDNSKEY record."""
