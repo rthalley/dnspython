@@ -66,7 +66,14 @@ def _from_text(text: str, enum_class: Any) -> int:
         token = t.upper()
         if token.startswith("FLAG") and dns._text_util.is_ascii_digits(token[4:]):
             # An unnamed flag, rendered by _to_text() as FLAGn (see below).
-            flags |= 1 << int(token[4:])
+            # Both the header flags and the EDNS flags are 16-bit fields,
+            # so n must name a bit in 0..15. Reject anything larger instead
+            # of building an out-of-range flags value (which later fails
+            # to pack into the wire format) or, for a huge n, a giant int.
+            digits = token[4:].lstrip("0") or "0"
+            if len(digits) > 2 or int(digits) > 15:
+                raise ValueError(f"flag bit out of range: {token}")
+            flags |= 1 << int(digits)
         else:
             flags |= enum_class[token]
     return flags
