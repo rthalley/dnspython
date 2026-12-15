@@ -297,7 +297,6 @@ class Key:
 
             dnskey_properties = jwk[DNSKEY_JWK_PARAMETER]
             algorithm = dnskey_properties["algorithm"]
-            algorithm = dnskey_properties["algorithm"]
             algorithm_cls = get_algorithm_cls(algorithm)
 
             if jwk.has_private:
