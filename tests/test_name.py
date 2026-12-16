@@ -343,6 +343,16 @@ class NameTestCase(unittest.TestCase):
         t = n.to_text()
         self.assertEqual(t, r"\150\151\152\153\154\155\156\157\158\159.")
 
+    def testToTextEveryOctet(self):
+        # Names with and without something to escape must give the same text
+        # as escaping each label.
+        for c in range(256):
+            labels = (b"a" + bytes([c]), b"b", b"")
+            n = dns.name.Name(labels)
+            expected = ".".join(map(dns.name._escapify, labels))
+            self.assertEqual(n.to_text(), expected)
+            self.assertEqual(n.to_text(True), expected[:-1])
+
     def testToText14(self):
         # Something that didn't start as unicode should go to escapes and not
         # raise due to interpreting arbitrary binary DNS labels as UTF-8.

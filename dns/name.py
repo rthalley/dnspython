@@ -155,6 +155,9 @@ _escaped = b'"().;\\@$'
 # The Unicode full stops are escaped too, as from_unicode() treats them as label
 # separators.
 _escaped_text = '"().;\\@$。．｡'
+# The octets that _escapify() emits as they are: printable ASCII that is not
+# in _escaped.
+_unescaped = bytes(c for c in range(0x21, 0x7F) if c not in _escaped)
 
 # Octet values used by from_text().
 _PERIOD_VALUE = ord(".")
@@ -732,6 +735,10 @@ class Name:
         else:
             l = name.labels
         if style.idna_codec is None:
+            if not b"".join(l).translate(None, _unescaped):
+                # No label has anything to escape (which also means no label
+                # has a "."), so this is the same as escaping each label.
+                return b".".join(l).decode("ascii")
             return ".".join(map(_escapify, l))
         else:
             return ".".join([style.idna_codec.decode(x) for x in l])

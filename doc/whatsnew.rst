@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.name.Name.to_text()`` is faster.  A name with nothing to escape is now
+  converted in one step, instead of one label and one byte at a time, so e.g.
+  ``www.example.com.`` takes about half the time it did.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
