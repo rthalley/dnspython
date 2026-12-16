@@ -6,6 +6,11 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* After ``dns.resolver.override_system_resolver()``, ``socket.getaddrinfo()``
+  now honors the *proto* argument when resolving a name.  It returned both the
+  UDP and the TCP entries for each address whatever *proto* was, so e.g.
+  ``proto=socket.IPPROTO_TCP`` also returned ``SOCK_DGRAM`` entries.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.  The resolver already rejected non-HTTPS nameserver

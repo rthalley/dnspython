@@ -4,6 +4,7 @@ import socket
 import sys
 import unittest
 
+import dns.message
 import dns.name
 import dns.rdataclass
 import dns.rdatatype
@@ -238,6 +239,49 @@ class OverrideSystemResolverUsingFakeResolverTestCase(unittest.TestCase):
     def test_gethostbyaddr_of_name_fails(self):
         with self.assertRaises(socket.gaierror):
             socket.gethostbyaddr("bogus")
+
+
+class FakeAddressResolver:
+    def resolve_name(self, name, family=socket.AF_UNSPEC, **kwargs):
+        response = dns.message.from_text("""id 1
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+www.example. IN A
+;ANSWER
+www.example. 300 IN A 10.0.0.1
+""")
+        answer = dns.resolver.Answer(
+            dns.name.from_text("www.example."),
+            dns.rdatatype.A,
+            dns.rdataclass.IN,
+            response,
+        )
+        return dns.resolver.HostAnswers.make(v4=answer)
+
+
+class OverrideSystemResolverUsingFakeAddressResolverTestCase(unittest.TestCase):
+    def setUp(self):
+        dns.resolver.override_system_resolver(FakeAddressResolver())
+
+    def tearDown(self):
+        dns.resolver.restore_system_resolver()
+
+    def test_getaddrinfo_proto(self):
+        infos = socket.getaddrinfo("www.example.", 53, proto=socket.IPPROTO_TCP)
+        self.assertEqual(
+            infos,
+            [
+                (
+                    socket.AF_INET,
+                    socket.SOCK_STREAM,
+                    socket.IPPROTO_TCP,
+                    "",
+                    ("10.0.0.1", 53),
+                )
+            ],
+        )
 
 
 @unittest.skipIf(not tests.util.is_internet_reachable(), "Internet not reachable")

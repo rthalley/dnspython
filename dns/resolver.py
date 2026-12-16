@@ -1920,9 +1920,10 @@ def _getaddrinfo(
     for addr, af in addrs:
         for type in socktypes:
             for sockproto in _protocols_for_socktype[type]:
-                proto = int(sockproto)
+                if proto != 0 and proto != sockproto:
+                    continue
                 addr_tuple = dns.inet.low_level_address_tuple((addr, port), af)
-                tuples.append((af, type, proto, cname, addr_tuple))
+                tuples.append((af, type, int(sockproto), cname, addr_tuple))
     if len(tuples) == 0:
         raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
     return tuples
