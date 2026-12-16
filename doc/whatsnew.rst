@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* A zone file with an SOA record at a name other than the origin now raises
+  ``dns.exception.SyntaxError`` with the filename and line number, instead of
+  a bare ``ValueError`` from the transaction layer.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.  The resolver already rejected non-HTTPS nameserver

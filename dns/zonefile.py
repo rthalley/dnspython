@@ -257,6 +257,14 @@ class Reader:
             return self.default_ttl
         return None
 
+    def _add(self, name, ttl, rd) -> None:
+        try:
+            self.txn.add(name, ttl, rd)
+        except ValueError as e:
+            # e.g. an SOA below the origin; make it a SyntaxError so that the
+            # filename:line information is added.
+            raise dns.exception.SyntaxError(str(e)) from None
+
     def _rr_line(self) -> None:
         """Process one line from a DNS zone file."""
         token: dns.tokenizer.Token
@@ -375,7 +383,7 @@ class Reader:
         if ttl is None:
             raise dns.exception.SyntaxError("Missing default TTL value")
 
-        self.txn.add(name, ttl, rd)
+        self._add(name, ttl, rd)
 
     def _generate_line(self):
         # range lhs [ttl] [class] type rhs [ comment ]
@@ -484,7 +492,7 @@ class Reader:
                     f"caught exception {str(ty)}: {str(va)}"
                 )
 
-            self.txn.add(name, ttl, rd)
+            self._add(name, ttl, rd)
 
     def read(self) -> None:
         """Read a DNS zone file and build a zone object.
