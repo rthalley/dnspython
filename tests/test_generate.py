@@ -818,6 +818,30 @@ class GenerateTestCase(unittest.TestCase):
 
         self.assertRaises(dns.exception.SyntaxError, bad)
 
+    def testGenerateTTLAndClassInEitherOrder(self):
+        for ttl_and_class in ["300 IN", "IN 300"]:
+            z = dns.zone.from_text(
+                "@ 3600 IN SOA foo bar 1 2 3 4 5\n"
+                "@ 3600 IN NS ns1\n"
+                f"$GENERATE 1-2 host$ {ttl_and_class} A 10.0.0.$\n",
+                "example.",
+            )
+            for i in [1, 2]:
+                rds = z.find_rdataset(f"host{i}", "A")
+                self.assertEqual(rds.ttl, 300)
+                self.assertEqual(rds[0].to_text(), f"10.0.0.{i}")
+
+    def testGenerateClassBeforeOnlyTTL(self):
+        # No $TTL and no earlier TTL, and the SOA inherits the generated TTL.
+        z = dns.zone.from_text(
+            "$GENERATE 1-2 host$ IN 300 A 10.0.0.$\n"
+            "@ IN SOA foo bar 1 2 3 4 5\n"
+            "@ 3600 IN NS ns1\n",
+            "example.",
+        )
+        self.assertEqual(z.find_rdataset("host2", "A").ttl, 300)
+        self.assertEqual(z.find_rdataset("@", "SOA").ttl, 300)
+
     def testUnknownRdatatype(self):
         def bad():
             dns.zone.from_text("$GENERATE 1-10 fooo$ BOGUSTYPE $.0", "example")
@@ -839,6 +863,11 @@ class GenerateTestCase(unittest.TestCase):
             dns.zone.from_text("$GENERATE 1-10 foo$", "example.")
 
         self.assertRaises(dns.exception.SyntaxError, bad3)
+
+        def bad4():
+            dns.zone.from_text("$GENERATE 1-10 foo$ IN 300", "example.")
+
+        self.assertRaises(dns.exception.SyntaxError, bad4)
 
 
 if __name__ == "__main__":
