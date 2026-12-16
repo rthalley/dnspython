@@ -142,6 +142,11 @@ What's New in dnspython
   degrees were checked, so such a record was accepted in text form, but
   ``from_wire()`` rejected its wire form with ``FormError``.
 
+* A ``$GENERATE`` line may now give its class before its TTL, e.g.
+  ``$GENERATE 1-2 host$ IN 300 A 10.0.0.$``, as ordinary records already could
+  and as BIND documents.  Such a line raised ``SyntaxError``, so the zone
+  failed to load.
+
 * Names on the right-hand side of a ``$GENERATE`` line now use the IDNA codec
   of the zone file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
   ``dns.zone.from_file()``, or the one chosen by ``$UNICODE``, as the owner
