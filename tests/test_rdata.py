@@ -693,6 +693,21 @@ class RdataTestCase(unittest.TestCase):
         self.assertEqual(rd.float_longitude, 0.0)
         self.assertEqual(rd.float_altitude, 0.0)
 
+    def test_GPOS_constructor_float_without_exponent(self):
+        # str() of these floats uses exponent notation, which is not a valid
+        # GPOS string, so the constructor must write them out positionally.
+        rd = GPOS(dns.rdataclass.IN, dns.rdatatype.GPOS, 1e-05, -2.5e-07, 1e16)
+        self.assertEqual(rd.latitude, b"0.00001")
+        self.assertEqual(rd.longitude, b"-0.00000025")
+        self.assertEqual(rd.altitude, b"10000000000000000")
+        self.assertEqual(rd.float_latitude, 1e-05)
+        self.assertEqual(rd.float_longitude, -2.5e-07)
+        self.assertEqual(rd.float_altitude, 1e16)
+        self.assertEqual(
+            dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.GPOS, rd.to_text()),
+            rd,
+        )
+
     def test_bad_GPOS_text(self):
         bad_gpos = [
             '"-" "116.8652" "250"',
