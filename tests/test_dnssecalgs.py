@@ -17,6 +17,7 @@
 
 from base64 import decode
 import json
+import math
 import os
 import re
 import sys
@@ -72,6 +73,7 @@ except ImportError:
 try:
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives.asymmetric import rsa
 except ImportError:
     pass  # Cryptography ImportError already handled in dns.dnssec
 
@@ -220,6 +222,68 @@ class DNSSECAlgorithm(unittest.TestCase):
         if include_deprecated_algorithms:
             good = PrivateDSA.generate(1024).public_key().to_dnskey().key
             for key_material in (good + b"\x00", good + b"\x00\x01"):
+                dnskey = self._truncated_dnskey(Algorithm.DSA, key_material)
+                with self.assertRaises(ValueError):
+                    PublicDSA.from_dnskey(dnskey)
+
+    def _rsa_dnskey(self, modulus, algorithm=Algorithm.RSASHA256):
+        exponent = 65537
+        key_material = (
+            bytes([3])
+            + exponent.to_bytes(3, "big")
+            + modulus.to_bytes((modulus.bit_length() + 7) // 8, "big")
+        )
+        return self._truncated_dnskey(algorithm, key_material)
+
+    def test_rsa_key_size(self):
+        # RFC 3110 section 3 makes 512 to 4096 bits a protocol limit on the
+        # size of the modulus, so a DNSKEY outside that range is one that
+        # encode_key_bytes() cannot write back out.
+        public_cls = PrivateRSASHA256.public_cls
+        for bits in (384, 511, 4097, 8192):
+            dnskey = self._rsa_dnskey((1 << (bits - 1)) | 1)
+            with self.assertRaises(ValueError):
+                public_cls.from_dnskey(dnskey)
+        for bits in (512, 4096):
+            dnskey = self._rsa_dnskey((1 << (bits - 1)) | 1)
+            self.assertEqual(public_cls.from_dnskey(dnskey).key.key_size, bits)
+
+    def test_undersized_rsa_does_not_validate(self):
+        # A 384 bit modulus is two 192 bit primes anyone can recover, so an
+        # RRSIG made with it must not validate even though the signature
+        # itself is correct.
+        p = 3260908968658814593137770830411864752718125705157192287833
+        q = 6170958398350897112983395353536777029737775167497950875423
+        e = 65537
+        d = pow(e, -1, (p - 1) * (q - 1) // math.gcd(p - 1, q - 1))
+        public_numbers = rsa.RSAPublicNumbers(e, p * q)
+        private_key = PrivateRSASHA1(
+            key=rsa.RSAPrivateNumbers(
+                p, q, d, d % (p - 1), d % (q - 1), pow(q, -1, p), public_numbers
+            ).private_key()
+        )
+        dnskey = self._rsa_dnskey(p * q, Algorithm.RSASHA1)
+        name = dns.name.from_text("example.")
+        rrset = dns.rrset.from_text(name, 300, "IN", "A", "192.0.2.1")
+        rrsig = dns.dnssec.sign(rrset, private_key, name, dnskey, lifetime=300)
+        keys = {name: dns.rdataset.from_rdata(300, dnskey)}
+        with self.assertRaises(dns.dnssec.ValidationFailure):
+            dns.dnssec.validate_rrsig(rrset, rrsig, keys)
+
+    def test_dsa_key_size(self):
+        if include_deprecated_algorithms:
+            # RFC 2536 section 2 chooses T such that 0 <= T <= 8, and the
+            # meaning of a greater T is reserved, so encode_key_bytes()
+            # cannot write such a key back out.
+            for t in (9, 24, 56):
+                octets = 64 + t * 8
+                key_material = (
+                    bytes([t])
+                    + ((1 << 159) | 1).to_bytes(20, "big")
+                    + ((1 << (octets * 8 - 1)) | 1).to_bytes(octets, "big")
+                    + (2).to_bytes(octets, "big")
+                    + (3).to_bytes(octets, "big")
+                )
                 dnskey = self._truncated_dnskey(Algorithm.DSA, key_material)
                 with self.assertRaises(ValueError):
                     PublicDSA.from_dnskey(dnskey)
