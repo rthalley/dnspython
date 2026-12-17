@@ -6,6 +6,14 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.resolver.Resolver.read_resolv_conf()`` now treats a ``#`` or ``;``
+  after the value on a line as the start of a comment, as it already did at
+  the start of a line.  The rest of the line was interpreted, so the words
+  of a comment after a ``search`` line were taken as search domains, e.g.
+  ``search example.com # foo`` searched ``example.com.``, ``#.``, and
+  ``foo.``, and an option mentioned in a comment after an ``options`` line
+  was applied.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
