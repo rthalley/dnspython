@@ -1008,8 +1008,15 @@ class BaseResolver:
             raise NoResolverConfiguration(f"cannot open {f}")
         with cm as fp:
             for l in fp:
-                if len(l) == 0 or l[0] == "#" or l[0] == ";":
-                    continue
+                # A "#" or ";" begins a comment, whether it is at the start
+                # of the line or after the value, and the rest of the line
+                # is not interpreted.  Without this, the words of a comment
+                # after a "search" line were taken as search domains, and
+                # options mentioned in a comment were applied.
+                for comment_char in ("#", ";"):
+                    comment_at = l.find(comment_char)
+                    if comment_at >= 0:
+                        l = l[:comment_at]
                 tokens = l.split()
 
                 # Any line containing less than 2 tokens is malformed

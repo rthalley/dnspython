@@ -248,6 +248,22 @@ class BaseResolverTests(unittest.TestCase):
         self.assertEqual(r.edns, 0)
         self.assertEqual(r.payload, dns.message.DEFAULT_EDNS_PAYLOAD)
 
+    def testReadInlineComments(self):
+        f = StringIO(
+            "nameserver 10.0.0.1 # primary\n"
+            "search search1 search2 # foo bar\n"
+            "options ndots:2 ; timeout:9\n"
+        )
+        r = dns.resolver.Resolver(configure=False)
+        r.read_resolv_conf(f)
+        self.assertEqual(r.nameservers, ["10.0.0.1"])
+        self.assertEqual(
+            r.search, [dns.name.from_text("search1"), dns.name.from_text("search2")]
+        )
+        self.assertEqual(r.ndots, 2)
+        # The timeout is in a comment, so it is not applied.
+        self.assertEqual(r.timeout, 2.0)
+
     def testReadOptionsBadTimeouts(self):
         f = StringIO(bad_timeout_1)
         r = dns.resolver.Resolver(configure=False)
