@@ -318,6 +318,16 @@ What's New in dnspython
   attribute of the result, may now need an ``isinstance()`` check or a cast to
   satisfy a type checker.
 
+* ``dns.query.https()`` now accounts for the ``Age`` response header when it
+  sets the TTL of a response.  RFC 8484 section 5.1 requires a DoH client to
+  do so: an RRset received with a TTL of 600 that a shared HTTP cache has held
+  for 250 seconds has 350 seconds of lifetime left.  The synchronous DoH path
+  returned the response as it arrived, so a cached answer kept its full TTL
+  and was reused for longer than the server said it was valid.  The response's
+  age is now subtracted from every RRset TTL in the answer, authority, and
+  additional sections, and a TTL never goes below zero.  The asynchronous DoH
+  path is not changed yet.
+
 2.9.2
 -----
 
