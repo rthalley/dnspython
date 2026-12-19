@@ -74,6 +74,25 @@ class FlagsTestCase(unittest.TestCase):
                 dns.flags.edns_from_text(dns.flags.edns_to_text(value)), value
             )
 
+    def test_flag_bit_in_range(self):
+        self.assertEqual(dns.flags.from_text("FLAG0"), 0x0001)
+        self.assertEqual(dns.flags.from_text("FLAG15"), 0x8000)
+        self.assertEqual(dns.flags.from_text("FLAG0006"), 0x0040)
+        self.assertEqual(dns.flags.edns_from_text("FLAG15"), 0x8000)
+
+    def test_flag_bit_out_of_range(self):
+        # The header flags and EDNS flags fields are 16 bits wide, so a
+        # FLAGn token naming a bit above 15 cannot be represented. It
+        # used to be accepted, producing a flags value that failed to
+        # pack into the wire format (and, for a huge n, a giant int).
+        for text in ["FLAG16", "FLAG100", "QR FLAG16"]:
+            with self.assertRaisesRegex(ValueError, "flag bit out of range"):
+                dns.flags.from_text(text)
+        with self.assertRaises(ValueError):
+            dns.flags.from_text("FLAG" + "9" * 5000)
+        with self.assertRaisesRegex(ValueError, "flag bit out of range"):
+            dns.flags.edns_from_text("FLAG16")
+
     def test_rcode_badvers(self):
         rcode = dns.rcode.BADVERS
         self.assertEqual(rcode.value, 16)
