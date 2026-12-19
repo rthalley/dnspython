@@ -70,6 +70,15 @@ What's New in dnspython
   with, and anything keyed on the decoded text saw one name as two.  This
   affected every codec except ``dns.name.IDNA_2008_Strict``.
 
+* ``dns.name.Name.to_unicode()`` now raises ``dns.name.IDNAException`` for an
+  ACE label whose punycode is not the canonical encoding of the U-label it
+  decodes to, as the strict IDNA codecs already did.  RFC 3492 section 3.1
+  only puts the delimiter in the encoding when the basic code point string is
+  non-empty, but the decoder splits at the last delimiter, so
+  ``xn---8ru.example.`` decoded to the same U-label as ``xn--8ru.example.``,
+  and the two names, which are different and do not compare equal, were
+  displayed and logged as the same text.
+
 * read_rrsets() no longer has quadratic CPU behavior.  Thanks to @practiccollie.
 
 * Building a zone from text or from a zone transfer is no longer quadratic in
