@@ -383,6 +383,19 @@ class RdataTestCase(unittest.TestCase):
             ):
                 self.assertEqual(r1, r2)
 
+    def test_pickle_and_copy_APL(self):
+        r1 = dns.rdata.from_text(
+            "IN", "APL", "1:192.168.32.0/21 !2:2001:db8::/32 3:0102/8"
+        )
+        for r2 in (
+            pickle.loads(pickle.dumps(r1)),
+            copy.copy(r1),
+            copy.deepcopy(r1),
+        ):
+            self.assertEqual(r1, r2)
+            with self.assertRaises(TypeError):
+                r2.items[0].prefix = 8
+
     def test_AFSDB_properties(self):
         rd = dns.rdata.from_text(
             dns.rdataclass.IN, dns.rdatatype.AFSDB, "0 afsdb.example."

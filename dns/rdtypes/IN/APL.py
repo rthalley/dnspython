@@ -51,6 +51,12 @@ class APLItem:
             binascii.unhexlify(self.address)
             self.prefix = dns.rdata.Rdata._as_uint8(prefix)
 
+    def __getstate__(self):
+        return (self.family, self.negation, self.address, self.prefix)
+
+    def __setstate__(self, state):
+        self.family, self.negation, self.address, self.prefix = state
+
     def __str__(self):
         address = self.address
         if isinstance(address, bytes):
