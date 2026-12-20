@@ -6,6 +6,16 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The DNSSEC validator now requires an RSA or DSA DNSKEY to have a key size
+  the relevant RFC allows.  RFC 3110 section 3 makes 512 to 4096 bits a
+  protocol limit on the RSA modulus, and RFC 2536 section 2 chooses the DSA
+  size parameter T such that ``0 <= T <= 8``, and dnspython has always
+  enforced both when writing a DNSKEY out, but ``from_dnskey()`` accepted any
+  key size the ``cryptography`` package would build.  An RSA DNSKEY with a 384
+  bit modulus therefore validated signatures, even though such a modulus can
+  be factored and the same key could not be written back out.  Such a DNSKEY
+  now fails validation with ``ValidationFailure``.
+
 * ``dns.name.Name.to_text()`` is faster.  A name with nothing to escape is now
   converted in one step, instead of one label and one byte at a time, so e.g.
   ``www.example.com.`` takes about half the time it did.
