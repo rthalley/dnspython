@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.flags.from_text()`` and ``dns.flags.edns_from_text()`` now reject
+  ``FLAGn`` tokens naming a bit above 15.
+
 * Validating a TSIG with a keyring whose entry is a ``bytes`` secret rather
   than a ``dns.tsig.Key`` now uses ``dns.tsig.default_algorithm`` as the
   algorithm rather than the one from the message, in harmoning with how
