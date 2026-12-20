@@ -1650,6 +1650,17 @@ $ORIGIN example.
 
         self.assertRaises(dns.exception.SyntaxError, bad)
 
+    def testNonOriginSOA(self):
+        text = """@ 300 IN SOA ns1 hostmaster 1 2 3 4 5
+@ 300 IN NS ns1
+foo 300 IN SOA ns1 hostmaster 1 2 3 4 5
+"""
+        for relativize in (True, False):
+            with self.assertRaises(dns.exception.SyntaxError) as cm:
+                dns.zone.from_text(text, "example.", relativize=relativize)
+            self.assertTrue(str(cm.exception).startswith("<string>:"))
+            self.assertIn("non-origin SOA", str(cm.exception))
+
     def testDangling(self):
         def bad1():
             dns.zone.from_text("foo", "example.")

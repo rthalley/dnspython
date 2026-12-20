@@ -313,6 +313,18 @@ class MessageTestCase(unittest.TestCase):
         self.assertTrue(len(r.authority) == 1 and q.authority == r.authority)
         self.assertTrue(len(r.additional) == 1 and q.additional == r.additional)
 
+    def test_MakeResponseCopiesCD(self):
+        q = dns.message.make_query("foo", "A", flags=dns.flags.RD | dns.flags.CD)
+        r = dns.message.make_response(q)
+        self.assertTrue(r.flags & dns.flags.CD != 0)
+        self.assertTrue(r.flags & dns.flags.RD != 0)
+        self.assertTrue(r.flags & dns.flags.QR != 0)
+        # The AD bit is the name server's to set, so it is not copied.
+        q = dns.message.make_query("foo", "A", flags=dns.flags.AD | dns.flags.CD)
+        r = dns.message.make_response(q)
+        self.assertTrue(r.flags & dns.flags.CD != 0)
+        self.assertTrue(r.flags & dns.flags.AD == 0)
+
     def test_ExtendedRcodeSetting(self):
         m = dns.message.make_query("foo", "A")
         m.set_rcode(4095)
