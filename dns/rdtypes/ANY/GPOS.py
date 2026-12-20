@@ -15,12 +15,24 @@
 # ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+import decimal
 import struct
 
 import dns.exception
 import dns.immutable
 import dns.rdata
 import dns.tokenizer
+
+
+def _number_to_string(value):
+    if isinstance(value, float):
+        # str() switches to exponent notation for very small or very large
+        # floats (e.g. "1e-05"), which is not a valid GPOS string, so write
+        # the shortest repr of the float out in positional notation instead.
+        return format(decimal.Decimal(repr(value)), "f")
+    if isinstance(value, int):
+        return str(value)
+    return value
 
 
 def _validate_float_string(what):
@@ -52,12 +64,9 @@ class GPOS(dns.rdata.Rdata):
 
     def __init__(self, rdclass, rdtype, latitude, longitude, altitude):
         super().__init__(rdclass, rdtype)
-        if isinstance(latitude, float) or isinstance(latitude, int):
-            latitude = str(latitude)
-        if isinstance(longitude, float) or isinstance(longitude, int):
-            longitude = str(longitude)
-        if isinstance(altitude, float) or isinstance(altitude, int):
-            altitude = str(altitude)
+        latitude = _number_to_string(latitude)
+        longitude = _number_to_string(longitude)
+        altitude = _number_to_string(altitude)
         latitude = self._as_bytes(latitude, True, 255)
         longitude = self._as_bytes(longitude, True, 255)
         altitude = self._as_bytes(altitude, True, 255)

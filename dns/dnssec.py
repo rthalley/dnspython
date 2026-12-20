@@ -956,6 +956,17 @@ def default_rrset_signer(
         txn.add(rrset.name, rrset.ttl, rrsig)
 
 
+def _apex_name(zone: dns.zone.Zone) -> dns.name.Name:
+    """The zone's origin, with the relativity of the names in the zone.
+
+    Rdata added to a relativized zone has to be relativized too, and the names
+    a transaction iterates are relative, so comparisons against the apex need
+    the same relativity.
+    """
+    assert zone.origin is not None  # the callers check this
+    return zone.origin.choose_relativity(zone.origin, zone.relativize)
+
+
 def sign_zone(
     zone: dns.zone.Zone,
     txn: dns.transaction.Transaction | None = None,
@@ -1051,7 +1062,7 @@ def sign_zone(
         else:
             _rrset_signer = rrset_signer or functools.partial(
                 default_rrset_signer,
-                signer=zone.origin,
+                signer=_apex_name(zone),
                 ksks=ksks,
                 zsks=zsks,
                 inception=inception,
@@ -1084,7 +1095,8 @@ def _sign_zone_nsec(
             [dns.rdatatype.RdataType.RRSIG, dns.rdatatype.RdataType.NSEC]
         )
         node = txn.get_node(name)
-        if node and next_secure:
+        # "is not None" because the empty name is False: its length is 0.
+        if node and next_secure is not None:
             types = (
                 set([rdataset.rdtype for rdataset in node.rdatasets]) | mandatory_types
             )
@@ -1109,6 +1121,7 @@ def _sign_zone_nsec(
     soa_rdataset = txn.get(zone.origin, dns.rdatatype.SOA)
     assert soa_rdataset is not None  # get_soa() raised NoSOA otherwise
     rrsig_ttl = min(soa.minimum, soa_rdataset.ttl)
+    apex = _apex_name(zone)
     delegation = None
     last_secure = None
 
@@ -1116,7 +1129,7 @@ def _sign_zone_nsec(
         if delegation and name.is_subdomain(delegation):
             # names below delegations are not secure
             continue
-        elif txn.get(name, dns.rdatatype.NS) and name != zone.origin:
+        elif txn.get(name, dns.rdatatype.NS) and name != apex:
             # inside delegation
             delegation = name
         else:
@@ -1143,9 +1156,7 @@ def _sign_zone_nsec(
         last_secure = name
 
     if last_secure is not None:
-        _txn_add_nsec(
-            txn, last_secure, zone.origin, zone.rdclass, rrsig_ttl, rrset_signer
-        )
+        _txn_add_nsec(txn, last_secure, apex, zone.rdclass, rrsig_ttl, rrset_signer)
 
 
 def _need_pyca(*args, **kwargs):

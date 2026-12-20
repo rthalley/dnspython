@@ -257,6 +257,14 @@ class Reader:
             return self.default_ttl
         return None
 
+    def _add(self, name, ttl, rd) -> None:
+        try:
+            self.txn.add(name, ttl, rd)
+        except ValueError as e:
+            # e.g. an SOA below the origin; make it a SyntaxError so that the
+            # filename:line information is added.
+            raise dns.exception.SyntaxError(str(e)) from None
+
     def _rr_line(self) -> None:
         """Process one line from a DNS zone file."""
         token: dns.tokenizer.Token
@@ -375,7 +383,7 @@ class Reader:
         if ttl is None:
             raise dns.exception.SyntaxError("Missing default TTL value")
 
-        self.txn.add(name, ttl, rd)
+        self._add(name, ttl, rd)
 
     def _generate_line(self):
         # range lhs [ttl] [class] type rhs [ comment ]
@@ -412,12 +420,7 @@ class Reader:
             if not token.is_identifier():
                 raise dns.exception.SyntaxError
         except dns.ttl.BadTTL:
-            # We don't go to the extra "look at the SOA" level of effort for
-            # $GENERATE, because the user really ought to have defined a TTL
-            # somehow!
-            ttl = self._implicit_ttl()
-            if ttl is None:
-                raise dns.exception.SyntaxError("Missing default TTL value")
+            ttl = None
 
         # Class
         try:
@@ -431,6 +434,24 @@ class Reader:
             rdclass = self.zone_rdclass
         if rdclass != self.zone_rdclass:
             raise dns.exception.SyntaxError("RR class is not zone's class")
+
+        if ttl is None:
+            # support for <class> <ttl> <type> syntax
+            try:
+                ttl = dns.ttl.from_text(token.value)
+                self.last_ttl = ttl
+                self.last_ttl_known = True
+                token = self.tok.get()
+                if not token.is_identifier():
+                    raise dns.exception.SyntaxError
+            except dns.ttl.BadTTL:
+                # We don't go to the extra "look at the SOA" level of effort for
+                # $GENERATE, because the user really ought to have defined a TTL
+                # somehow!
+                ttl = self._implicit_ttl()
+                if ttl is None:
+                    raise dns.exception.SyntaxError("Missing default TTL value")
+
         # Type
         try:
             rdtype = dns.rdatatype.from_text(token.value)
@@ -484,7 +505,7 @@ class Reader:
                     f"caught exception {str(ty)}: {str(va)}"
                 )
 
-            self.txn.add(name, ttl, rd)
+            self._add(name, ttl, rd)
 
     def read(self) -> None:
         """Read a DNS zone file and build a zone object.
