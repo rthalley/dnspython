@@ -759,6 +759,32 @@ class MessageTestCase(unittest.TestCase):
         with self.assertRaises(dns.message.UnknownHeaderField):
             dns.message.from_text("bogus foo")
 
+    def test_option_header_round_trip(self):
+        options = [
+            dns.edns.ECSOption("192.0.2.0", 24),
+            dns.edns.EDEOption(17, "blocked; (x)"),
+            dns.edns.NSIDOption(b"testing"),
+            dns.edns.GenericOption(65001, b"\x00\xff"),
+        ]
+        q = dns.message.make_query(
+            "example.com", "A", use_edns=0, options=options, payload=1232
+        )
+        text = q.to_text()
+        m = dns.message.from_text(text)
+        self.assertEqual(m.to_text(), text)
+        self.assertEqual(list(m.options), options)
+
+    def test_option_header_turns_on_edns(self):
+        m = dns.message.from_text(
+            "option ECS 192.0.2.0/24 scope/0\n" ";QUESTION\n" "example.com. IN A\n"
+        )
+        self.assertEqual(m.edns, 0)
+        self.assertEqual(list(m.options), [dns.edns.ECSOption("192.0.2.0", 24)])
+
+    def test_bogus_option_header(self):
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.message.from_text("option BOGUS 1\n")
+
     def test_question_only(self):
         m = dns.message.from_text(answer_text)
         w = m.to_wire()
