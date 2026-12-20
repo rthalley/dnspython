@@ -22,6 +22,10 @@ What's New in dnspython
 * The DNSSEC validator now requires that the RRset's owner name is a subdomain
   of the RRSIG's signer.  Thanks to Juhan Lee (Webin Studio).
 
+* ``dns.message.make_response()`` now copies the CD bit of the query into the
+  response, as RFC 4035 section 3.2.2 requires of a name server.  It copied
+  only RD.  The AD bit is still not copied, as it is the name server's to set.
+
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
 
