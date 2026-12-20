@@ -158,3 +158,7 @@ code, consider if anything in `doc/` needs to be updated as well.
 The documentation file `doc/rfc.rst` is a good starting place for any DNS questions.
 When adding or updating code, and you know it is associated with an RFC, add a link
 for the RFC to `doc/rfc.rst`.
+
+Entries in `doc/whatsnew.rst` should be concise, telling the user at a high level
+what changed or is new.  Leave nonessential details to either comments in the
+source or in the commit message.
