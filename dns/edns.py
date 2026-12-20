@@ -19,6 +19,7 @@
 
 import binascii
 import math
+import re
 import socket
 import struct
 from typing import Any, Self
@@ -88,6 +89,29 @@ def _escapify_text(text: str) -> str:
         else:
             escaped += c
     return escaped
+
+
+def _unescapify_text(text: str) -> str:
+    """Inverse of _escapify_text(), also accepting \\" escapes."""
+
+    unescaped = ""
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if c != "\\":
+            unescaped += c
+            i += 1
+            continue
+        digits = text[i + 1 : i + 4]
+        if len(digits) == 3 and dns._text_util.is_ascii_digits(digits):
+            unescaped += chr(int(digits))
+            i += 4
+        elif i + 1 < len(text):
+            unescaped += text[i + 1]
+            i += 2
+        else:
+            raise ValueError("trailing backslash in option text")
+    return unescaped
 
 
 class Option:
@@ -202,6 +226,8 @@ class GenericOption(Option):  # lgtm[py/missing-equals]
             return self.data
 
     def to_text(self) -> str:
+        if self.data:
+            return f"Generic {self.otype} {binascii.hexlify(self.data).decode()}"
         return f"Generic {self.otype}"
 
     def to_generic(self) -> Self:
@@ -492,10 +518,12 @@ class NSIDOption(Option):
 
     def to_text(self) -> str:
         if all(c >= 0x20 and c <= 0x7E for c in self.nsid):
-            # All ASCII printable, so it's probably a string.
-            value = self.nsid.decode()
-        else:
-            value = binascii.hexlify(self.nsid).decode()
+            # All ASCII printable, so it's probably a string.  Quote it so
+            # that option_from_text() can tell it apart from the hex form
+            # used for non-printable values.
+            value = _escapify_text(self.nsid.decode()).replace('"', '\\"')
+            return f'NSID "{value}"'
+        value = binascii.hexlify(self.nsid).decode()
         return f"NSID {value}"
 
     @classmethod
@@ -742,6 +770,70 @@ def option_from_wire(
     parser = dns.wire.Parser(wire, current)
     with parser.restrict_to(olen):
         return option_from_wire_parser(otype, parser)
+
+
+def option_from_text(text: str) -> Option:
+    """Build an EDNS option object from its text format.
+
+    *text* is the form emitted by an option's ``to_text()`` method, e.g.
+    ``"ECS 192.0.2.0/24 scope/0"`` or ``"EDE 3 (Stale Answer)"``.
+
+    :param text: The text format option.
+    :type text: str
+    :raises ValueError: If the text is not a well-formed option.
+    :rtype: :py:class:`dns.edns.Option`
+    """
+
+    text = text.lstrip()
+    prefix, _, rest = text.partition(" ")
+    if prefix not in (
+        "EDE-EXTRA-TEXT-LANGUAGE",
+        "FILTERING-CONTACT",
+        "FILTERING-ORGANIZATION",
+        "FILTERING-DB",
+    ):
+        # Text-valued options may themselves start with whitespace, which
+        # to_text() emits after the single separating space.
+        rest = rest.lstrip(" \t")
+    try:
+        if prefix == "ECS":
+            return ECSOption.from_text(text.strip())
+        elif prefix == "EDE":
+            match = re.fullmatch(r"([0-9]+)(?: \([^)]*\))?(?:: ?(.*))?", rest)
+            if match is None:
+                raise ValueError(f'could not parse EDE from "{text}"')
+            ede_text = match.group(2)
+            if ede_text is not None:
+                ede_text = _unescapify_text(ede_text)
+            return EDEOption(int(match.group(1)), ede_text)
+        elif prefix == "NSID":
+            rest = rest.strip()
+            if len(rest) >= 2 and rest[0] == '"' and rest[-1] == '"':
+                return NSIDOption(_unescapify_text(rest[1:-1]).encode())
+            return NSIDOption(binascii.unhexlify(rest))
+        elif prefix == "COOKIE":
+            data = binascii.unhexlify(rest.strip())
+            return CookieOption(data[:8], data[8:])
+        elif prefix == "REPORTCHANNEL":
+            return ReportChannelOption(dns.name.from_text(rest.strip()))
+        elif prefix == "EDE-EXTRA-TEXT-LANGUAGE":
+            return EDEExtraTextLanguageOption(_unescapify_text(rest))
+        elif prefix == "FILTERING-CONTACT":
+            return FilteringContactOption(_unescapify_text(rest))
+        elif prefix == "FILTERING-ORGANIZATION":
+            return FilteringOrganizationOption(_unescapify_text(rest))
+        elif prefix == "FILTERING-DB":
+            return FilteringDBOption(_unescapify_text(rest))
+        elif prefix == "Generic":
+            otype_text, _, data_text = rest.strip().partition(" ")
+            otype = OptionType.make(otype_text)
+            data = binascii.unhexlify(data_text.strip()) if data_text.strip() else b""
+            return GenericOption(otype, data)
+    except ValueError:
+        raise
+    except Exception as e:
+        raise ValueError(f'could not parse option from "{text}"') from e
+    raise ValueError(f'could not parse option from "{text}"')
 
 
 def register_type(implementation: Any, otype: OptionType) -> None:

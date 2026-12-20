@@ -1576,6 +1576,7 @@ class _TextReader:
         self.rcode = None
         self.opcode = dns.opcode.QUERY
         self.flags = 0
+        self.options: list[dns.edns.Option] = []
 
     def _header_line(self, _):
         """Process one line from the text format header section."""
@@ -1614,6 +1615,18 @@ class _TextReader:
         elif what == "rcode":
             text = self.tok.get_string()
             self.rcode = dns.rcode.from_text(text)
+        elif what == "option":
+            # The option text is the rest of the line verbatim, as it may
+            # contain spaces and other tokenizer delimiters.
+            text = self.tok.get_rest_of_line().lstrip(" \t")
+            try:
+                option = dns.edns.option_from_text(text)
+            except ValueError as e:
+                raise dns.exception.SyntaxError(str(e)) from e
+            self.options.append(option)
+            if self.edns < 0:
+                self.edns = 0
+            return
         else:
             raise UnknownHeaderField
         self.tok.get_eol()
@@ -1739,7 +1752,9 @@ class _TextReader:
         message = factory(id=self.id)
         message.flags = self.flags
         if self.edns >= 0:
-            message.use_edns(self.edns, self.ednsflags, self.payload)
+            message.use_edns(
+                self.edns, self.ednsflags, self.payload, options=self.options
+            )
         if self.rcode:
             message.set_rcode(self.rcode)
         if self.origin:
