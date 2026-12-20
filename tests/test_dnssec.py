@@ -1437,11 +1437,63 @@ class DNSSECMiscTestCase(unittest.TestCase):
                 relativize=relativize,
             )
             dns.dnssec.sign_zone(zone, keys=[(privkey, dnskey)], lifetime=3600)
+            apex = zone.origin.choose_relativity(zone.origin, relativize)
             nsec = zone.find_rdataset(zone.origin, "NSEC")
-            self.assertEqual(nsec[0].next, zone.origin)
+            self.assertEqual(nsec[0].next, apex)
             self.assertIsNotNone(
                 zone.find_rdataset(zone.origin, "RRSIG", covers="NSEC")
             )
+
+    def test_sign_zone_rdata_relativity(self):
+        # The RRSIG signer and the NSEC next name are stored in the zone, so
+        # they have to have the zone's relativity.
+        privkey = ed25519.Ed25519PrivateKey.generate()
+        dnskey = dns.dnssec.make_dnskey(privkey.public_key(), dns.dnssec.ED25519)
+        for relativize in (True, False):
+            zone = dns.zone.from_text(
+                test_zone_sans_nsec, "example.", relativize=relativize
+            )
+            dns.dnssec.sign_zone(zone, keys=[(privkey, dnskey)], lifetime=3600)
+            seen = 0
+            for _, rdataset in zone.iterate_rdatasets():
+                for rdata in rdataset:
+                    if rdataset.rdtype == dns.rdatatype.RRSIG:
+                        name = rdata.signer
+                    elif rdataset.rdtype == dns.rdatatype.NSEC:
+                        name = rdata.next
+                    else:
+                        continue
+                    seen += 1
+                    self.assertEqual(name.is_absolute(), not relativize)
+            self.assertGreater(seen, 0)
+            # A signed zone therefore survives a text round trip unchanged.
+            reloaded = dns.zone.from_text(
+                zone.to_text(), "example.", relativize=relativize
+            )
+            self.assertEqual(zone, reloaded)
+
+    def test_sign_zone_relativized_validates(self):
+        # dns.dnssec.validate() looks the RRSIG signer up in the key
+        # dictionary verbatim, so the RRSIGs of a relativized zone validate
+        # against a relativized key dictionary.
+        privkey = ed25519.Ed25519PrivateKey.generate()
+        dnskey = dns.dnssec.make_dnskey(privkey.public_key(), dns.dnssec.ED25519)
+        origin = dns.name.from_text("example.")
+        zone = dns.zone.from_text(test_zone_sans_nsec, origin)
+        self.assertTrue(zone.relativize)
+        dns.dnssec.sign_zone(zone, keys=[(privkey, dnskey)], lifetime=3600)
+        keys = {dns.name.empty: zone.find_rdataset(dns.name.empty, "DNSKEY")}
+        validated = set()
+        for name, rdataset in zone.iterate_rdatasets():
+            if rdataset.rdtype == dns.rdatatype.RRSIG:
+                continue
+            rrsigs = zone.get_rdataset(name, "RRSIG", covers=rdataset.rdtype)
+            if rrsigs is None:
+                # an unsigned delegation
+                continue
+            dns.dnssec.validate((name, rdataset), (name, rrsigs), keys, origin=origin)
+            validated.add((str(name.derelativize(origin)), rdataset.rdtype))
+        self.assertEqual(validated, test_zone_rrsigs)
 
     def test_sign_zone_nsec_ttl(self):
         # RFC 9077: the NSEC TTL is the lesser of the SOA MINIMUM field and the
