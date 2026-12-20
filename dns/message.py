@@ -1340,13 +1340,18 @@ class _WireReader:
                 if rdtype == dns.rdatatype.OPT:
                     self.message.opt = dns.rrset.from_rdata(name, ttl, rd)
                 elif rdtype == dns.rdatatype.TSIG:
-                    trd = cast(dns.rdtypes.ANY.TSIG.TSIG, rd)
                     if self.keyring is None or self.keyring is True:
                         raise UnknownTSIGKey("got signed message without keyring")
                     elif isinstance(self.keyring, dict):
                         key = self.keyring.get(absolute_name)
                         if isinstance(key, bytes):
-                            key = dns.tsig.Key(absolute_name, key, trd.algorithm)
+                            # A bytes entry names no algorithm, so it is
+                            # dns.tsig.default_algorithm, as it is when
+                            # signing.  Using the message's algorithm would
+                            # let the sender pick it, and the receiver must
+                            # reject an algorithm it is not configured for
+                            # (RFC 8945 section 5.2.1).
+                            key = dns.tsig.Key(absolute_name, key)
                     elif callable(self.keyring):
                         key = self.keyring(self.message, absolute_name)
                     else:
@@ -1458,7 +1463,10 @@ def from_wire(
         validation.  When used to validate responses to TSIG-signed requests,
         the keyring should only have the key used to sign the request, otherwise
         the validation will not correctly check that the key name and algorithm
-        match the request.
+        match the request.  A ``dict`` entry which is ``bytes`` instead of a
+        :py:class:`dns.tsig.Key` does not name an algorithm, so
+        ``dns.tsig.default_algorithm`` is required; map the name to a
+        :py:class:`dns.tsig.Key` to accept another algorithm.
     :type keyring: :py:class:`dns.tsig.Key`, dict, bool, or ``None``
     :param request_mac: MAC of the TSIG-signed request this message responds
         to, if any.  If nonempty, the message must have a TSIG unless *multi*

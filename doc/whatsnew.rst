@@ -7,11 +7,13 @@ What's New in dnspython
 -----------------------
 
 * ``dns.flags.from_text()`` and ``dns.flags.edns_from_text()`` now reject
-  ``FLAGn`` tokens naming a bit above 15.  The header flags and EDNS flags
-  fields are 16 bits wide, but the parser accepted any ``n``, producing a
-  flags value that could not be packed into the wire format (and, for a
-  huge ``n``, a giant integer).  Such tokens now raise ``ValueError``.
+  ``FLAGn`` tokens naming a bit above 15.
 
+* Validating a TSIG with a keyring whose entry is a ``bytes`` secret rather
+  than a ``dns.tsig.Key`` now uses ``dns.tsig.default_algorithm`` as the
+  algorithm rather than the one from the message, in harmoning with how
+  signing works.
+  
 * The DNSSEC validator now requires an RSA or DSA DNSKEY to have a key size
   the relevant RFC allows.  RFC 3110 section 3 makes 512 to 4096 bits a
   protocol limit on the RSA modulus, and RFC 2536 section 2 chooses the DSA
