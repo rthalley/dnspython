@@ -6,6 +6,11 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Validating a TSIG with a keyring whose entry is a ``bytes`` secret rather
+  than a ``dns.tsig.Key`` now uses ``dns.tsig.default_algorithm`` as the
+  algorithm rather than the one from the message, in harmoning with how
+  signing works.
+  
 * The DNSSEC validator now requires an RSA or DSA DNSKEY to have a key size
   the relevant RFC allows.  RFC 3110 section 3 makes 512 to 4096 bits a
   protocol limit on the RSA modulus, and RFC 2536 section 2 chooses the DSA

@@ -65,6 +65,10 @@ def from_text(textring: dict[str, Any]) -> dict[dns.name.Name, Any]:
     pairs into a binary keyring which has (dns.name.Name, bytes) pairs, or
     a dictionary containing (textual DNS name, (algorithm, base64 secret))
     pairs into a binary keyring which has (dns.name.Name, dns.tsig.Key) pairs.
+
+    A bytes entry does not record an algorithm, so dns.tsig.default_algorithm
+    is used when signing and required when validating.  Give the (algorithm,
+    base64 secret) form to use another algorithm.
     @rtype: dict"""
 
     keyring: dict[dns.name.Name, Any] = {}

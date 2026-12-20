@@ -215,6 +215,28 @@ class TSIGTestCase(unittest.TestCase):
         # not raising is passing
         dns.message.from_wire(w, keyring)
 
+    def test_bytes_keyring_requires_default_algorithm(self):
+        # A bytes keyring entry does not name an algorithm, so only
+        # dns.tsig.default_algorithm is acceptable.  Taking the algorithm from
+        # the message would let the sender pick it (RFC 8945 section 5.2.1).
+        key_keyring = dns.tsigkeyring.from_text(
+            {"keyname.": ("hmac-sha512", "NjHwPsMKjdN++dOfE5iAiQ==")}
+        )
+        for algorithm in [
+            dns.tsig.HMAC_MD5,
+            dns.tsig.HMAC_SHA1,
+            dns.tsig.HMAC_SHA512,
+        ]:
+            m = dns.message.make_query("example", "a")
+            m.use_tsig(keyring, keyname, algorithm=algorithm)
+            w = m.to_wire()
+            with self.assertRaises(dns.tsig.BadAlgorithm):
+                dns.message.from_wire(w, keyring)
+            # The same message validates if the keyring names the algorithm.
+            if algorithm == dns.tsig.HMAC_SHA512:
+                # not raising is passing
+                dns.message.from_wire(w, key_keyring)
+
     def test_signature_is_invalid(self):
         m = dns.message.make_query("example", "a")
         m.use_tsig(keyring, keyname)
