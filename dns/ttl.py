@@ -83,6 +83,8 @@ def from_text(text: str) -> int:
 
 def make(value: int | str) -> int:
     if isinstance(value, int):
+        if value < 0 or value > MAX_TTL:
+            raise BadTTL("TTL should be between 0 and 2**32 - 1 (inclusive)")
         return value
     elif isinstance(value, str):
         return from_text(value)

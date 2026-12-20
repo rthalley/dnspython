@@ -32,6 +32,19 @@ What's New in dnspython
   underscores, so e.g. a CERT type written with an Arabic-Indic digit was
   read as a different type, and an APL prefix of ``2_4`` was read as 24.
 
+* An out-of-range TTL is now rejected when it is set instead of being
+  stored and crashing later.  ``dns.ttl.make()`` returned an integer
+  TTL unchecked, ``dns.rdataset.Rdataset`` stored its TTL unchecked,
+  and ``dns.update.UpdateMessage`` converted the TTL with ``int()``,
+  so e.g. an rdataset created with a TTL of -5 or 4294967296, or an
+  update added with such a TTL, only failed in ``to_wire()`` with a
+  ``struct.error``, a TTL of ``300.9`` was silently truncated to 300,
+  and a TTL written with non-ASCII digits was read as a number.  Such
+  TTLs now raise ``dns.ttl.BadTTL`` (or ``ValueError`` for a value
+  that is not an integer or a string) when they are set, and a string
+  TTL such as ``"1h"`` is accepted wherever ``dns.ttl.make()`` is
+  used, as it already was by ``Rdataset.update_ttl()``.
+
 * DDR now validates the ``dohpath`` of a designated resolver before using it to
   build a DoH URL.  RFC 9461 section 5 says the value is a URI template encoded
   in UTF-8, but dnspython decoded it without checking, so a ``dohpath`` which
