@@ -1967,7 +1967,12 @@ def _getnameinfo(sockaddr, flags=0):
     if flags & socket.NI_NUMERICSERV:
         service = str(port)
     else:
-        service = socket.getservbyport(port, pname)
+        try:
+            service = socket.getservbyport(port, pname)
+        except OSError:
+            # Like the system's getnameinfo(), return the port number if the
+            # port has no service name.
+            service = str(port)
     return (hostname, service)
 
 

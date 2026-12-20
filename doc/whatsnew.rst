@@ -6,6 +6,11 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The ``getnameinfo()`` installed by
+  ``dns.resolver.override_system_resolver()`` now returns the port number as
+  the service when the port has no service name, as the system's
+  ``getnameinfo()`` does, rather than raising ``OSError``.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
