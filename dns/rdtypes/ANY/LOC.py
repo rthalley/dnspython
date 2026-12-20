@@ -401,3 +401,14 @@ class LOC(dns.rdata.Rdata):
     def float_longitude(self):
         "longitude as a floating point value"
         return _tuple_to_float(self.longitude)
+
+    # replace() reads fields back under their constructor parameter names.
+    @property
+    def hprec(self):
+        "horizontal precision in centimeters"
+        return self.horizontal_precision
+
+    @property
+    def vprec(self):
+        "vertical precision in centimeters"
+        return self.vertical_precision
