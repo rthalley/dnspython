@@ -219,7 +219,9 @@ class IDNACodec:
             # would make "xn--Mnchen-3ya" and "xn--mnchen-3ya", which are the
             # same name, decode to "MüNCHEN" and "münchen".
             try:
-                slabel = label[4:].lower().decode("punycode")
+                alabel = label[4:].lower()
+                slabel = alabel.decode("punycode")
+                canonical = slabel.encode("punycode")
             except Exception as e:
                 raise IDNAException(idna_exception=e)
             # An A-label encodes a U-label, which has at least one non-ASCII
@@ -228,6 +230,16 @@ class IDNACodec:
             if is_all_ascii(slabel):
                 raise IDNAException(
                     idna_exception=f"{label!r} does not decode to a U-label"
+                )
+            # RFC 3492 section 3.1 only puts the delimiter in the encoding when
+            # the basic code point string is non-empty, but the decoder splits
+            # at the last delimiter, so "xn---8ru" decodes to the same U-label
+            # as "xn--8ru" and the two names display identically.  Require the
+            # canonical Punycode, as the strict codecs already do.
+            if canonical != alabel:
+                raise IDNAException(
+                    idna_exception=f"{label!r} is not the canonical A-label of "
+                    f"{slabel!r}"
                 )
             return _escapify(slabel)
         else:

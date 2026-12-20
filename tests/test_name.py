@@ -1017,6 +1017,23 @@ class NameTestCase(unittest.TestCase):
                 with self.assertRaises(dns.name.IDNAException):
                     n.to_unicode(idna_codec=codec)
 
+    def testToUnicodeRejectsNonCanonicalACELabel(self):
+        # The Punycode delimiter is only in the encoding when the basic code
+        # point string is non-empty, but the decoder splits at the last
+        # delimiter, so "xn---8ru" decodes to the same U-label as "xn--8ru".
+        # Accepting it would make two different names display identically.
+        good = dns.name.from_text("xn--8ru.example.")
+        bad = dns.name.from_text("xn---8ru.example.")
+        self.assertNotEqual(good, bad)
+        for codec in (
+            dns.name.IDNA_2003_Practical,
+            dns.name.IDNA_2008_Practical,
+            dns.name.IDNA_2008_UTS_46,
+        ):
+            self.assertEqual(good.to_unicode(idna_codec=codec), "抩.example.")
+            with self.assertRaises(dns.name.IDNAException):
+                bad.to_unicode(idna_codec=codec)
+
     def testToUnicodeIgnoresACELabelCase(self):
         # A-labels are case-insensitive, so a name must decode to the same
         # text no matter how the sender capitalized it.  Without lowercasing,
