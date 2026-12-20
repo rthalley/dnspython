@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* A zone file with an SOA record at a name other than the origin now raises
+  ``dns.exception.SyntaxError`` with the filename and line number, instead of
+  a bare ``ValueError`` from the transaction layer.
+
 * ``dns.serial.Serial`` comparisons with an int operand no longer wrap the
   int modulo ``2**bits`` when it lies outside the serial number space.
   The wrap made e.g. ``Serial(5) == 2**32 + 5`` true even though the two
