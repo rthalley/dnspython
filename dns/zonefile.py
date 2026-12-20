@@ -420,12 +420,7 @@ class Reader:
             if not token.is_identifier():
                 raise dns.exception.SyntaxError
         except dns.ttl.BadTTL:
-            # We don't go to the extra "look at the SOA" level of effort for
-            # $GENERATE, because the user really ought to have defined a TTL
-            # somehow!
-            ttl = self._implicit_ttl()
-            if ttl is None:
-                raise dns.exception.SyntaxError("Missing default TTL value")
+            ttl = None
 
         # Class
         try:
@@ -439,6 +434,24 @@ class Reader:
             rdclass = self.zone_rdclass
         if rdclass != self.zone_rdclass:
             raise dns.exception.SyntaxError("RR class is not zone's class")
+
+        if ttl is None:
+            # support for <class> <ttl> <type> syntax
+            try:
+                ttl = dns.ttl.from_text(token.value)
+                self.last_ttl = ttl
+                self.last_ttl_known = True
+                token = self.tok.get()
+                if not token.is_identifier():
+                    raise dns.exception.SyntaxError
+            except dns.ttl.BadTTL:
+                # We don't go to the extra "look at the SOA" level of effort for
+                # $GENERATE, because the user really ought to have defined a TTL
+                # somehow!
+                ttl = self._implicit_ttl()
+                if ttl is None:
+                    raise dns.exception.SyntaxError("Missing default TTL value")
+
         # Type
         try:
             rdtype = dns.rdatatype.from_text(token.value)
