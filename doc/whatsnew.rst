@@ -6,6 +6,15 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.serial.Serial`` comparisons with an int operand no longer wrap the
+  int modulo ``2**bits`` when it lies outside the serial number space.
+  The wrap made e.g. ``Serial(5) == 2**32 + 5`` true even though the two
+  hash differently, so dict and set lookups by such an int missed the
+  ``Serial`` key they compared equal to.  An out-of-range int is now
+  simply not equal, and ordering against it raises ``TypeError``.  The
+  constructor also rejects non-int values and a ``bits`` below 1, which
+  previously produced a float serial value or a degenerate serial space.
+
 * ``dns.dnssec.sign_zone()`` now stores the RRSIG signer name and the NSEC
   next name with the relativity of the zone it is signing.  Both were taken
   from ``zone.origin``, which is always absolute, so signing a relativized
