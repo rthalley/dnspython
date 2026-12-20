@@ -564,6 +564,15 @@ What's New in dnspython
   than the original, e.g. the one-label ``xn--wwwexamplecom-582lha.`` was
   shown as ``www。example。com.``, which parses back as ``www.example.com.``.
 
+* ``dns.tsigkeyring.to_text()`` now encodes a TSIG secret as a single base64
+  token.  It used ``base64.encodebytes()``, which wraps at 76 characters, so a
+  secret longer than 57 octets, e.g. the 64 octet secret ``tsig-keygen``
+  generates for ``hmac-sha512``, came back with a newline in the middle of it.
+  The text keyring therefore did not hold the base64 secret its counterparts
+  ``from_text()`` and ``from_file()`` read, and writing it to a key file or any
+  other place a single-line secret is expected gave a malformed or truncated
+  key.
+
 2.9.0
 -----
 
