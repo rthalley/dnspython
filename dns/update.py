@@ -30,6 +30,7 @@ import dns.rdataset
 import dns.rdatatype
 import dns.rrset
 import dns.tsig
+import dns.ttl
 
 
 class UpdateSection(dns.enum.IntEnum):
@@ -156,7 +157,7 @@ class UpdateMessage(dns.message.Message):  # lgtm[py/missing-equals]
                     self._add_rr(name, rds.ttl, rd, section=section)
         else:
             args = list(args)
-            ttl = int(args.pop(0))
+            ttl = dns.ttl.make(args.pop(0))
             if isinstance(args[0], dns.rdata.Rdata):
                 if replace:
                     self.delete(name, args[0].rdtype)

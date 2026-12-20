@@ -177,7 +177,7 @@ class Rdataset(dns.set.Set):
         self.rdclass = rdclass
         self.rdtype: dns.rdatatype.RdataType = rdtype
         self.covers: dns.rdatatype.RdataType = covers
-        self.ttl = ttl
+        self.ttl = dns.ttl.make(ttl)
 
     def _clone(self):
         obj = cast(Rdataset, super()._clone())
