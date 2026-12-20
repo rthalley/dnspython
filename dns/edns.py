@@ -805,7 +805,7 @@ def option_from_text(text: str) -> Option:
             ede_text = match.group(2)
             if ede_text is not None:
                 ede_text = _unescapify_text(ede_text)
-            return EDEOption(int(match.group(1)), ede_text)
+            return EDEOption(EDECode.make(int(match.group(1))), ede_text)
         elif prefix == "NSID":
             rest = rest.strip()
             if len(rest) >= 2 and rest[0] == '"' and rest[-1] == '"':
