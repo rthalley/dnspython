@@ -12,6 +12,20 @@ What's New in dnspython
   flags value that could not be packed into the wire format (and, for a
   huge ``n``, a giant integer).  Such tokens now raise ``ValueError``.
 
+* The DNSSEC validator now requires an RSA or DSA DNSKEY to have a key size
+  the relevant RFC allows.  RFC 3110 section 3 makes 512 to 4096 bits a
+  protocol limit on the RSA modulus, and RFC 2536 section 2 chooses the DSA
+  size parameter T such that ``0 <= T <= 8``, and dnspython has always
+  enforced both when writing a DNSKEY out, but ``from_dnskey()`` accepted any
+  key size the ``cryptography`` package would build.  An RSA DNSKEY with a 384
+  bit modulus therefore validated signatures, even though such a modulus can
+  be factored and the same key could not be written back out.  Such a DNSKEY
+  now fails validation with ``ValidationFailure``.
+
+* ``dns.name.Name.to_text()`` is faster.  A name with nothing to escape is now
+  converted in one step, instead of one label and one byte at a time, so e.g.
+  ``www.example.com.`` takes about half the time it did.
+
 * A zone file with an SOA record at a name other than the origin now raises
   ``dns.exception.SyntaxError`` with the filename and line number, instead of
   a bare ``ValueError`` from the transaction layer.
@@ -120,6 +134,15 @@ What's New in dnspython
   record therefore picked the capitalization a name was displayed or logged
   with, and anything keyed on the decoded text saw one name as two.  This
   affected every codec except ``dns.name.IDNA_2008_Strict``.
+
+* ``dns.name.Name.to_unicode()`` now raises ``dns.name.IDNAException`` for an
+  ACE label whose punycode is not the canonical encoding of the U-label it
+  decodes to, as the strict IDNA codecs already did.  RFC 3492 section 3.1
+  only puts the delimiter in the encoding when the basic code point string is
+  non-empty, but the decoder splits at the last delimiter, so
+  ``xn---8ru.example.`` decoded to the same U-label as ``xn--8ru.example.``,
+  and the two names, which are different and do not compare equal, were
+  displayed and logged as the same text.
 
 * read_rrsets() no longer has quadratic CPU behavior.  Thanks to @practiccollie.
 

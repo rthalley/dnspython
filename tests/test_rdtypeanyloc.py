@@ -16,6 +16,7 @@
 
 import unittest
 
+import dns.rdata
 import dns.rrset
 import dns.rdtypes.ANY.LOC
 
@@ -96,6 +97,19 @@ class RdtypeAnyLocTestCase(unittest.TestCase):
             0
         ]  # meters without explicit unit
         self.assertEqual(r1, r2, '"{}" != "{}"'.format(r1, r2))
+
+    def testReplace(self):
+        rd = dns.rdata.from_text(
+            "IN", "LOC", "49 11 42.400 N 16 36 29.600 E 227.64m 2.00m 30.00m 40.00m"
+        )
+        r2 = rd.replace(altitude=10000)
+        self.assertEqual(
+            r2.to_text(), "49 11 42.400 N 16 36 29.600 E 100.00m 2.00m 30.00m 40.00m"
+        )
+        r3 = rd.replace(hprec=500, vprec=600)
+        self.assertEqual(
+            r3.to_text(), "49 11 42.400 N 16 36 29.600 E 227.64m 2.00m 5.00m 6.00m"
+        )
 
 
 if __name__ == "__main__":

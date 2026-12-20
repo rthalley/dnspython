@@ -343,6 +343,16 @@ class NameTestCase(unittest.TestCase):
         t = n.to_text()
         self.assertEqual(t, r"\150\151\152\153\154\155\156\157\158\159.")
 
+    def testToTextEveryOctet(self):
+        # Names with and without something to escape must give the same text
+        # as escaping each label.
+        for c in range(256):
+            labels = (b"a" + bytes([c]), b"b", b"")
+            n = dns.name.Name(labels)
+            expected = ".".join(map(dns.name._escapify, labels))
+            self.assertEqual(n.to_text(), expected)
+            self.assertEqual(n.to_text(True), expected[:-1])
+
     def testToText14(self):
         # Something that didn't start as unicode should go to escapes and not
         # raise due to interpreting arbitrary binary DNS labels as UTF-8.
@@ -1006,6 +1016,23 @@ class NameTestCase(unittest.TestCase):
             for codec in (dns.name.IDNA_2003_Practical, dns.name.IDNA_2008_Practical):
                 with self.assertRaises(dns.name.IDNAException):
                     n.to_unicode(idna_codec=codec)
+
+    def testToUnicodeRejectsNonCanonicalACELabel(self):
+        # The Punycode delimiter is only in the encoding when the basic code
+        # point string is non-empty, but the decoder splits at the last
+        # delimiter, so "xn---8ru" decodes to the same U-label as "xn--8ru".
+        # Accepting it would make two different names display identically.
+        good = dns.name.from_text("xn--8ru.example.")
+        bad = dns.name.from_text("xn---8ru.example.")
+        self.assertNotEqual(good, bad)
+        for codec in (
+            dns.name.IDNA_2003_Practical,
+            dns.name.IDNA_2008_Practical,
+            dns.name.IDNA_2008_UTS_46,
+        ):
+            self.assertEqual(good.to_unicode(idna_codec=codec), "抩.example.")
+            with self.assertRaises(dns.name.IDNAException):
+                bad.to_unicode(idna_codec=codec)
 
     def testToUnicodeIgnoresACELabelCase(self):
         # A-labels are case-insensitive, so a name must decode to the same

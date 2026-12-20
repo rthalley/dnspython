@@ -51,6 +51,11 @@ class PublicDSA(CryptographyPublicKey):
         if len(keyptr) < 1:
             raise ValueError("key material is empty")
         (t,) = struct.unpack("!B", keyptr[0:1])
+        # RFC 2536 section 2: T is a key size parameter chosen such that
+        # 0 <= T <= 8, and the meaning of a greater T is reserved.  This is
+        # also what encode_key_bytes() requires to write the key back out.
+        if t > 8:
+            raise ValueError("unsupported DSA key size")
         keyptr = keyptr[1:]
         octets = 64 + t * 8
         # RFC 2536 section 2: the key is T, Q, P, G, and Y, with nothing after.
