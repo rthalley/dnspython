@@ -457,6 +457,36 @@ def _read_https_content(response: Any, max_size: int = MAX_HTTPS_SIZE) -> bytes:
     return bytes(content)
 
 
+def _http_age(response: "httpx2.Response") -> int:
+    """The Age of a cached DoH response in seconds, or 0 when there is none.
+
+    RFC 8484 5.1 requires a DoH client to account for the Age header field
+    when calculating the TTL of a response, so a response a shared HTTP cache
+    has held for 250 seconds counts those seconds against its RRsets' TTLs.
+    """
+    try:
+        value = response.headers.get("age")
+    except Exception:  # a response object without headers
+        return 0
+    if value is None:
+        return 0
+    try:
+        age = int(value.strip())
+    except (AttributeError, ValueError):
+        return 0
+    return max(0, age)
+
+
+def _account_for_age(r: dns.message.Message, response: "httpx2.Response") -> None:
+    """Reduce the TTLs of *r* by the HTTP Age of the response it came from."""
+    age = _http_age(response)
+    if age <= 0:
+        return
+    for section in (r.answer, r.authority, r.additional):
+        for rrset in section:
+            rrset.ttl = max(0, rrset.ttl - age)
+
+
 def https(
     q: dns.message.Message,
     where: str,
@@ -668,6 +698,7 @@ def https(
     r.time = response.elapsed.total_seconds()
     if not q.is_response(r):
         raise BadResponse
+    _account_for_age(r, response)
     return r
 
 

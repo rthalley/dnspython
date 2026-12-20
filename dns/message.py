@@ -1980,6 +1980,9 @@ def make_response(
     content.  Copied sections are shallow copies, so the query's RRsets
     should not be changed.
 
+    The RD and CD flags are copied from the query; the other flags are not, as
+    the response's own are the caller's to set.
+
     :param query: The query to respond to.
     :type query: :py:class:`dns.message.Message`
     :param recursion_available: If ``True``, set the RA bit.
@@ -2006,7 +2009,9 @@ def make_response(
     opcode = query.opcode()
     factory = _message_factory_from_opcode(opcode)
     response = factory(id=query.id)
-    response.flags = dns.flags.QR | (query.flags & dns.flags.RD)
+    # The CD bit is copied from the query (RFC 4035 section 3.2.2, and see
+    # https://github.com/rthalley/dnspython/issues/1501).
+    response.flags = dns.flags.QR | (query.flags & (dns.flags.RD | dns.flags.CD))
     if recursion_available:
         response.flags |= dns.flags.RA
     response.set_opcode(opcode)

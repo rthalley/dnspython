@@ -137,3 +137,33 @@ class SerialTestCase(unittest.TestCase):
         # Can be used as a dict key.
         d = {S8(100): "zone-a"}
         self.assertEqual(d[S8(100)], "zone-a")
+
+    def test_out_of_range_int_equality(self):
+        # An int outside the serial number space must not compare equal to
+        # a Serial: wrapping it modulo 2**bits would make it equal to a
+        # Serial with a different hash, breaking dict and set lookups.
+        self.assertNotEqual(S8(5), 261)
+        self.assertNotEqual(S8(5), -251)
+        self.assertNotEqual(S8(255), -1)
+        self.assertNotIn(261, {S8(5)})
+        d = {S8(5): "zone-a"}
+        self.assertIsNone(d.get(261))
+        # In-range ints still compare (and hash) equal.
+        self.assertEqual(S8(5), 5)
+        self.assertEqual(hash(S8(5)), hash(5))
+        self.assertEqual(d[5], "zone-a")
+
+    def test_out_of_range_int_ordering(self):
+        # Ordering against an int outside the serial number space is
+        # undefined, like ordering against an uncomparable type.
+        self.assertRaises(TypeError, lambda: S8(5) < 261)
+        self.assertRaises(TypeError, lambda: S8(5) <= 261)
+        self.assertRaises(TypeError, lambda: S8(5) > -1)
+        self.assertRaises(TypeError, lambda: S8(5) >= -1)
+
+    def test_constructor_validation(self):
+        self.assertRaises(TypeError, lambda: dns.serial.Serial(1.5))
+        self.assertRaises(TypeError, lambda: dns.serial.Serial("5"))
+        self.assertRaises(TypeError, lambda: dns.serial.Serial(5, bits="8"))
+        self.assertRaises(ValueError, lambda: dns.serial.Serial(5, bits=0))
+        self.assertRaises(ValueError, lambda: dns.serial.Serial(5, bits=-1))

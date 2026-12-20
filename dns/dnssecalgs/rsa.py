@@ -57,10 +57,16 @@ class PublicRSA(CryptographyPublicKey):
         # RFC 3110 section 2 prohibits leading zero octets in the exponent and modulus.
         if rsa_e[0] == 0 or rsa_n[0] == 0:
             raise ValueError("leading zero octet in RSA key material")
+        # RFC 3110 section 3 makes the size of the modulus a protocol limit of
+        # not less than 512 and not more than 4096 bits, which is also what
+        # encode_key_bytes() requires to write the key back out.
+        n = int.from_bytes(rsa_n, "big")
+        if n.bit_length() < 512 or n.bit_length() > 4096:
+            raise ValueError("unsupported RSA key length")
         return cls(
-            key=rsa.RSAPublicNumbers(
-                int.from_bytes(rsa_e, "big"), int.from_bytes(rsa_n, "big")
-            ).public_key(default_backend())
+            key=rsa.RSAPublicNumbers(int.from_bytes(rsa_e, "big"), n).public_key(
+                default_backend()
+            )
         )
 
 

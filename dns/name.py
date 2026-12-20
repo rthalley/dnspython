@@ -155,6 +155,9 @@ _escaped = b'"().;\\@$'
 # The Unicode full stops are escaped too, as from_unicode() treats them as label
 # separators.
 _escaped_text = '"().;\\@$。．｡'
+# The octets that _escapify() emits as they are: printable ASCII that is not
+# in _escaped.
+_unescaped = bytes(c for c in range(0x21, 0x7F) if c not in _escaped)
 
 # Octet values used by from_text().
 _PERIOD_VALUE = ord(".")
@@ -216,7 +219,9 @@ class IDNACodec:
             # would make "xn--Mnchen-3ya" and "xn--mnchen-3ya", which are the
             # same name, decode to "MüNCHEN" and "münchen".
             try:
-                slabel = label[4:].lower().decode("punycode")
+                alabel = label[4:].lower()
+                slabel = alabel.decode("punycode")
+                canonical = slabel.encode("punycode")
             except Exception as e:
                 raise IDNAException(idna_exception=e)
             # An A-label encodes a U-label, which has at least one non-ASCII
@@ -225,6 +230,16 @@ class IDNACodec:
             if is_all_ascii(slabel):
                 raise IDNAException(
                     idna_exception=f"{label!r} does not decode to a U-label"
+                )
+            # RFC 3492 section 3.1 only puts the delimiter in the encoding when
+            # the basic code point string is non-empty, but the decoder splits
+            # at the last delimiter, so "xn---8ru" decodes to the same U-label
+            # as "xn--8ru" and the two names display identically.  Require the
+            # canonical Punycode, as the strict codecs already do.
+            if canonical != alabel:
+                raise IDNAException(
+                    idna_exception=f"{label!r} is not the canonical A-label of "
+                    f"{slabel!r}"
                 )
             return _escapify(slabel)
         else:
@@ -732,6 +747,10 @@ class Name:
         else:
             l = name.labels
         if style.idna_codec is None:
+            if not b"".join(l).translate(None, _unescaped):
+                # No label has anything to escape (which also means no label
+                # has a "."), so this is the same as escaping each label.
+                return b".".join(l).decode("ascii")
             return ".".join(map(_escapify, l))
         else:
             return ".".join([style.idna_codec.decode(x) for x in l])

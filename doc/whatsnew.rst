@@ -7,18 +7,51 @@ What's New in dnspython
 -----------------------
 
 * Validating a TSIG with a keyring whose entry is a ``bytes`` secret rather
-  than a ``dns.tsig.Key`` now requires ``dns.tsig.default_algorithm``.  A
-  ``bytes`` entry, which is what ``dns.tsigkeyring.from_text()`` returns for a
-  bare base64 secret, does not record an algorithm, and
-  ``dns.message.from_wire()`` took it from the TSIG being validated.  The
-  sender therefore chose the algorithm, the ``dns.tsig.BadAlgorithm`` check in
-  ``dns.tsig.validate()`` could never fail, and a peer could sign with
-  HMAC-MD5 or HMAC-SHA1 and be accepted, while RFC 8945 section 5.2.1 requires
-  a receiver to reject an algorithm it is not configured for.  Signing already
-  used ``dns.tsig.default_algorithm`` for a ``bytes`` entry, so this makes the
-  two directions agree.  Map the key name to a ``dns.tsig.Key``, or use the
-  ``(algorithm, secret)`` form of ``dns.tsigkeyring.from_text()``, to validate
-  another algorithm.
+  than a ``dns.tsig.Key`` now uses ``dns.tsig.default_algorithm`` as the
+  algorithm rather than the one from the message, in harmoning with how
+  signing works.
+  
+* The DNSSEC validator now requires an RSA or DSA DNSKEY to have a key size
+  the relevant RFC allows.  RFC 3110 section 3 makes 512 to 4096 bits a
+  protocol limit on the RSA modulus, and RFC 2536 section 2 chooses the DSA
+  size parameter T such that ``0 <= T <= 8``, and dnspython has always
+  enforced both when writing a DNSKEY out, but ``from_dnskey()`` accepted any
+  key size the ``cryptography`` package would build.  An RSA DNSKEY with a 384
+  bit modulus therefore validated signatures, even though such a modulus can
+  be factored and the same key could not be written back out.  Such a DNSKEY
+  now fails validation with ``ValidationFailure``.
+
+* ``dns.name.Name.to_text()`` is faster.  A name with nothing to escape is now
+  converted in one step, instead of one label and one byte at a time, so e.g.
+  ``www.example.com.`` takes about half the time it did.
+
+* A zone file with an SOA record at a name other than the origin now raises
+  ``dns.exception.SyntaxError`` with the filename and line number, instead of
+  a bare ``ValueError`` from the transaction layer.
+
+* ``dns.serial.Serial`` comparisons with an int operand no longer wrap the
+  int modulo ``2**bits`` when it lies outside the serial number space.
+  The wrap made e.g. ``Serial(5) == 2**32 + 5`` true even though the two
+  hash differently, so dict and set lookups by such an int missed the
+  ``Serial`` key they compared equal to.  An out-of-range int is now
+  simply not equal, and ordering against it raises ``TypeError``.  The
+  constructor also rejects non-int values and a ``bits`` below 1, which
+  previously produced a float serial value or a degenerate serial space.
+
+* ``dns.dnssec.sign_zone()`` now stores the RRSIG signer name and the NSEC
+  next name with the relativity of the zone it is signing.  Both were taken
+  from ``zone.origin``, which is always absolute, so signing a relativized
+  zone (the default for ``dns.zone.from_text()`` and
+  ``dns.zone.from_file()``) left absolute names in rdata that the rest of the
+  zone keeps relative.  A zone was therefore not equal to itself written out
+  and read back, and ``dns.dnssec.validate()``, which looks the signer up in
+  the key dictionary verbatim, could validate the reloaded zone but not the
+  one in memory.
+
+* The ``getnameinfo()`` installed by
+  ``dns.resolver.override_system_resolver()`` now returns the port number as
+  the service when the port has no service name, as the system's
+  ``getnameinfo()`` does, rather than raising ``OSError``.
 
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
@@ -31,6 +64,10 @@ What's New in dnspython
 * The DNSSEC validator now requires that the RRset's owner name is a subdomain
   of the RRSIG's signer.  Thanks to Juhan Lee (Webin Studio).
 
+* ``dns.message.make_response()`` now copies the CD bit of the query into the
+  response, as RFC 4035 section 3.2.2 requires of a name server.  It copied
+  only RD.  The AD bit is still not copied, as it is the name server's to set.
+
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
 
@@ -40,6 +77,19 @@ What's New in dnspython
   Python's ``int()`` also accepts non-ASCII decimal digits, a sign, and
   underscores, so e.g. a CERT type written with an Arabic-Indic digit was
   read as a different type, and an APL prefix of ``2_4`` was read as 24.
+
+* An out-of-range TTL is now rejected when it is set instead of being
+  stored and crashing later.  ``dns.ttl.make()`` returned an integer
+  TTL unchecked, ``dns.rdataset.Rdataset`` stored its TTL unchecked,
+  and ``dns.update.UpdateMessage`` converted the TTL with ``int()``,
+  so e.g. an rdataset created with a TTL of -5 or 4294967296, or an
+  update added with such a TTL, only failed in ``to_wire()`` with a
+  ``struct.error``, a TTL of ``300.9`` was silently truncated to 300,
+  and a TTL written with non-ASCII digits was read as a number.  Such
+  TTLs now raise ``dns.ttl.BadTTL`` (or ``ValueError`` for a value
+  that is not an integer or a string) when they are set, and a string
+  TTL such as ``"1h"`` is accepted wherever ``dns.ttl.make()`` is
+  used, as it already was by ``Rdataset.update_ttl()``.
 
 * DDR now validates the ``dohpath`` of a designated resolver before using it to
   build a DoH URL.  RFC 9461 section 5 says the value is a URI template encoded
@@ -83,6 +133,15 @@ What's New in dnspython
   record therefore picked the capitalization a name was displayed or logged
   with, and anything keyed on the decoded text saw one name as two.  This
   affected every codec except ``dns.name.IDNA_2008_Strict``.
+
+* ``dns.name.Name.to_unicode()`` now raises ``dns.name.IDNAException`` for an
+  ACE label whose punycode is not the canonical encoding of the U-label it
+  decodes to, as the strict IDNA codecs already did.  RFC 3492 section 3.1
+  only puts the delimiter in the encoding when the basic code point string is
+  non-empty, but the decoder splits at the last delimiter, so
+  ``xn---8ru.example.`` decoded to the same U-label as ``xn--8ru.example.``,
+  and the two names, which are different and do not compare equal, were
+  displayed and logged as the same text.
 
 * read_rrsets() no longer has quadratic CPU behavior.  Thanks to @practiccollie.
 
@@ -155,6 +214,11 @@ What's New in dnspython
   ``90 0 1 N`` or a float latitude of ``90.5``, is now rejected.  Only the
   degrees were checked, so such a record was accepted in text form, but
   ``from_wire()`` rejected its wire form with ``FormError``.
+
+* A ``$GENERATE`` line may now give its class before its TTL, e.g.
+  ``$GENERATE 1-2 host$ IN 300 A 10.0.0.$``, as ordinary records already could
+  and as BIND documents.  Such a line raised ``SyntaxError``, so the zone
+  failed to load.
 
 * Names on the right-hand side of a ``$GENERATE`` line now use the IDNA codec
   of the zone file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
@@ -331,6 +395,16 @@ What's New in dnspython
   but code that relies on the narrower static type, e.g. to use the ``key``
   attribute of the result, may now need an ``isinstance()`` check or a cast to
   satisfy a type checker.
+
+* ``dns.query.https()`` now accounts for the ``Age`` response header when it
+  sets the TTL of a response.  RFC 8484 section 5.1 requires a DoH client to
+  do so: an RRset received with a TTL of 600 that a shared HTTP cache has held
+  for 250 seconds has 350 seconds of lifetime left.  The synchronous DoH path
+  returned the response as it arrived, so a cached answer kept its full TTL
+  and was reused for longer than the server said it was valid.  The response's
+  age is now subtracted from every RRset TTL in the answer, authority, and
+  additional sections, and a TTL never goes below zero.  The asynchronous DoH
+  path is not changed yet.
 
 2.9.2
 -----
@@ -535,6 +609,15 @@ What's New in dnspython
   the unescaped output displayed and parsed back as a name with more labels
   than the original, e.g. the one-label ``xn--wwwexamplecom-582lha.`` was
   shown as ``www。example。com.``, which parses back as ``www.example.com.``.
+
+* ``dns.tsigkeyring.to_text()`` now encodes a TSIG secret as a single base64
+  token.  It used ``base64.encodebytes()``, which wraps at 76 characters, so a
+  secret longer than 57 octets, e.g. the 64 octet secret ``tsig-keygen``
+  generates for ``hmac-sha512``, came back with a newline in the middle of it.
+  The text keyring therefore did not hold the base64 secret its counterparts
+  ``from_text()`` and ``from_file()`` read, and writing it to a key file or any
+  other place a single-line secret is expected gave a malformed or truncated
+  key.
 
 2.9.0
 -----
