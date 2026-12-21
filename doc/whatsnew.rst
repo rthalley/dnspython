@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.rdataset.Rdataset.processing_order()`` is no longer quadratic
+  for the weighted types, SRV and URI.
+
 * ``dns.name.Name.successor()`` and ``predecessor()`` now handle the
   uppercase-letter edges of the DNSSEC ordering correctly.
 

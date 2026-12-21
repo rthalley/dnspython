@@ -248,6 +248,59 @@ def priority_processing_order(iterable):
 _no_weight = 0.1
 
 
+def _weighted_shuffle(rdatas):
+    # Pick the rdatas one at a time, each with probability proportional to
+    # its weight among those remaining.  The weights are kept in a segment
+    # tree -- a binary tree whose leaves are the weights and whose internal
+    # nodes are the sums of the weights below them, stored in an array with
+    # the root at index 1 and the leaves starting at index size -- so that
+    # finding the rdata a draw falls on, and removing it, each take
+    # O(log n) time.  Scanning the remaining rdatas for every pick, as this
+    # used to do, takes O(n^2) time in all.
+    #
+    # The draws are the ones the scan made: one random.uniform(0, total)
+    # per pick while more than one rdata remains, with total reduced by the
+    # weight of each rdata picked, and a draw landing exactly on a boundary
+    # between two rdatas picks the later one.  A seeded random module thus
+    # gives the order it gave before, apart from any difference in how the
+    # tree's sums and the scan's subtractions round when a weight is
+    # _no_weight.
+    weights = [rdata._processing_weight() or _no_weight for rdata in rdatas]
+    size = 1
+    while size < len(rdatas):
+        size <<= 1
+    tree: list[float] = [0] * (2 * size)
+    tree[size : size + len(weights)] = weights
+    for node in range(size - 1, 0, -1):
+        tree[node] = tree[2 * node] + tree[2 * node + 1]
+    total = sum(weights)
+    ordered = []
+    for remaining in range(len(rdatas), 0, -1):
+        # The last rdata needs no draw; 0 falls on it wherever it is.
+        r = random.uniform(0, total) if remaining > 1 else 0
+        node = 1
+        while node < size:
+            left = 2 * node
+            # Go left if the draw falls there, or if nothing is left on the
+            # right -- which also makes a draw of total itself, which
+            # random.uniform() may return, fall on the last rdata
+            # remaining, as the scan did when no weight exceeded it.
+            if r < tree[left] or not tree[left + 1]:
+                node = left
+            else:
+                r -= tree[left]
+                node = left + 1
+        index = node - size
+        ordered.append(rdatas[index])
+        total -= weights[index]
+        tree[node] = 0
+        node //= 2
+        while node:
+            tree[node] = tree[2 * node] + tree[2 * node + 1]
+            node //= 2
+    return ordered
+
+
 def weighted_processing_order(iterable):
     items = list(iterable)
     if len(items) == 1:
@@ -256,19 +309,10 @@ def weighted_processing_order(iterable):
     ordered = []
     for k in sorted(by_priority.keys()):
         rdatas = by_priority[k]
-        total = sum(rdata._processing_weight() or _no_weight for rdata in rdatas)
-        while len(rdatas) > 1:
-            r = random.uniform(0, total)
-            for n, rdata in enumerate(rdatas):  # noqa: B007
-                weight = rdata._processing_weight() or _no_weight
-                if weight > r:
-                    break
-                r -= weight
-            total -= weight  # pyright: ignore
-            # pylint: disable=undefined-loop-variable
-            ordered.append(rdata)  # pyright: ignore
-            del rdatas[n]  # pyright: ignore
-        ordered.append(rdatas[0])
+        if len(rdatas) == 1:
+            ordered.extend(rdatas)
+        else:
+            ordered.extend(_weighted_shuffle(rdatas))
     return ordered
 
 

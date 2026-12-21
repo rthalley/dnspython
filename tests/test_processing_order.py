@@ -1,3 +1,5 @@
+import random
+
 import dns.rdata
 import dns.rdataset
 import dns.rdtypes.IN.SRV
@@ -143,3 +145,94 @@ def test_processing_order_svcb():
     assert len(po) == 3
     for i in range(3):
         assert po[i] == rds[i]
+
+
+def _fake_uniform(monkeypatch, draws):
+    # Replace random.uniform() with the given draws, recording the ranges
+    # it was called with, so that a weighted order can be checked exactly
+    # without depending on what a seeded random module happens to give.
+    calls = []
+    draws = iter(draws)
+
+    def uniform(a, b):
+        calls.append((a, b))
+        return next(draws)
+
+    monkeypatch.setattr(random, "uniform", uniform)
+    return calls
+
+
+def test_processing_order_weighted_draws(monkeypatch):
+    rds = dns.rdataset.from_text(
+        "in", "srv", 300, "1 10 1234 a", "1 10 1234 b", "1 10 1234 c"
+    )
+    # A draw landing exactly on the boundary between a and b picks b, and
+    # a draw of the total itself, which random.uniform() may return, picks
+    # the last rdata remaining.  The last rdata needs no draw.
+    calls = _fake_uniform(monkeypatch, [10, 20])
+    assert rds.processing_order() == [rds[1], rds[2], rds[0]]
+    assert calls == [(0, 30), (0, 20)]
+
+
+def test_processing_order_zero_weight_still_counts(monkeypatch):
+    # A weight of 0 still counts for a little, so a zero-weight rdata can
+    # be picked first, but only by a draw in its small interval.
+    rds = dns.rdataset.from_text("in", "srv", 300, "1 0 1234 a", "1 10 1234 b")
+    calls = _fake_uniform(monkeypatch, [0.05, 0.1])
+    assert rds.processing_order() == [rds[0], rds[1]]
+    assert rds.processing_order() == [rds[1], rds[0]]
+    assert calls == [(0, 10.1), (0, 10.1)]
+
+
+def test_processing_order_weighted_priorities_and_singletons(monkeypatch):
+    rds = dns.rdataset.from_text(
+        "in",
+        "srv",
+        300,
+        "3 0 1234 d",
+        "2 10 1234 b",
+        "1 10 1234 a",
+        "2 10 1234 c",
+    )
+    # Priorities stay in order however the draw falls, and a priority with
+    # a single rdata makes no draw, so the one draw is for priority 2.
+    calls = _fake_uniform(monkeypatch, [15])
+    po = rds.processing_order()
+    assert [str(rdata.target) for rdata in po] == ["a", "c", "b", "d"]
+    assert calls == [(0, 20)]
+
+
+def test_processing_order_weighted_distribution():
+    rds = dns.rdataset.from_text("in", "srv", 300, "1 10 1234 a", "1 30 1234 b")
+    first = 0
+    trials = 4000
+    for i in range(trials):
+        if rds.processing_order()[0] == rds[0]:
+            first += 1
+    # a should come first a quarter of the time, 1000 times in 4000 with a
+    # standard deviation of about 27, so these bounds are very wide.
+    assert 800 < first < 1200
+
+
+def test_processing_order_many_weighted_is_not_quadratic(monkeypatch):
+    # Ordering n rdatas of one priority used to scan the rdatas remaining
+    # for every pick, reading about n^2 / 4 weights on average.  Count the weights
+    # read instead of measuring time so the test is deterministic.
+    calls = 0
+    orig_weight = dns.rdtypes.IN.SRV.SRV._processing_weight
+
+    def counting_weight(self):
+        nonlocal calls
+        calls += 1
+        return orig_weight(self)
+
+    n = 2000
+    rds = dns.rdataset.from_text(
+        "in", "srv", 300, *(f"10 10 443 h{i}" for i in range(n))
+    )
+    monkeypatch.setattr(dns.rdtypes.IN.SRV.SRV, "_processing_weight", counting_weight)
+    po = rds.processing_order()
+    monkeypatch.undo()
+    assert len(po) == n
+    assert set(po) == set(rds)
+    assert calls <= 2 * n
