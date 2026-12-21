@@ -406,8 +406,8 @@ What's New in dnspython
   returned the response as it arrived, so a cached answer kept its full TTL
   and was reused for longer than the server said it was valid.  The response's
   age is now subtracted from every RRset TTL in the answer, authority, and
-  additional sections, and a TTL never goes below zero.  The asynchronous DoH
-  path is not changed yet.
+  additional sections, and a TTL never goes below zero.
+  ``dns.asyncquery.https()`` does the same.
 
 2.9.2
 -----

@@ -6,6 +6,7 @@
 # lifetime left.  These tests run a real HTTP/1.1 DoH server over TLS so the
 # Age header travels the same path a cache would put it on.
 
+import asyncio
 import base64
 import contextlib
 import http.server
@@ -15,6 +16,7 @@ import urllib.parse
 
 import pytest
 
+import dns.asyncquery
 import dns.message
 import dns.query
 import dns.rrset
@@ -99,4 +101,31 @@ def test_no_age_header_leaves_the_ttl_alone():
 def test_age_longer_than_the_ttl_floors_at_zero():
     with _doh_server(ttl=30, age=250) as port:
         r = _query(port)
+    assert r.answer[0].ttl == 0
+
+
+def _async_query(port):
+    q = dns.message.make_query("www.example.", "A")
+    url = f"https://127.0.0.1:{port}/dns-query"
+    return asyncio.run(dns.asyncquery.https(q, url, verify=ca_context))
+
+
+@pytest.mark.skipif(not dns.query.have_doh, reason="httpx2 is not installed")
+def test_async_age_reduces_the_ttl():
+    with _doh_server(ttl=600, age=250) as port:
+        r = _async_query(port)
+    assert r.answer[0].ttl == 350
+
+
+@pytest.mark.skipif(not dns.query.have_doh, reason="httpx2 is not installed")
+def test_async_no_age_header_leaves_the_ttl_alone():
+    with _doh_server(ttl=600, age=None) as port:
+        r = _async_query(port)
+    assert r.answer[0].ttl == 600
+
+
+@pytest.mark.skipif(not dns.query.have_doh, reason="httpx2 is not installed")
+def test_async_age_longer_than_the_ttl_floors_at_zero():
+    with _doh_server(ttl=30, age=250) as port:
+        r = _async_query(port)
     assert r.answer[0].ttl == 0

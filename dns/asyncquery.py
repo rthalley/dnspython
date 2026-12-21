@@ -46,6 +46,7 @@ from dns.query import (
     NoDOH,
     NoDOQ,
     UDPMode,
+    _account_for_age,
     _check_status,
     _compute_times,
     _matches_destination,
@@ -724,6 +725,7 @@ async def https(
     r.time = response.elapsed.total_seconds()
     if not q.is_response(r):
         raise BadResponse
+    _account_for_age(r, response)
     return r
 
 
