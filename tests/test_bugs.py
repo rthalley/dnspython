@@ -173,6 +173,27 @@ class BugsTestCase(unittest.TestCase):
                 with self.assertRaises(dns.exception.SyntaxError):
                     dns.rdata.from_text(dns.rdataclass.IN, rdtype, bad)
 
+    def test_text_and_wire_forms_print_the_same(self):
+        # AAAA canonicalizes an address given as text, so a record read from a
+        # zone file prints the same as one read from the wire.  The IPSECKEY and
+        # AMTRELAY gateway and the NID and L64 ids should too.
+        cases = [
+            (
+                "IPSECKEY",
+                "10 2 2 2001:0DB8:0:8002::2000:1 AQNR",
+                "2001:db8:0:8002::2000:1",
+            ),
+            ("AMTRELAY", "10 0 2 2001:0DB8::15", "2001:db8::15"),
+            ("NID", "10 14:4FFF:FF20:EE64", "0014:4fff:ff20:ee64"),
+            ("L64", "10 2001:DB8:1140:1000", "2001:0db8:1140:1000"),
+        ]
+        for rdtype, text, expected in cases:
+            rd = dns.rdata.from_text(dns.rdataclass.IN, rdtype, text)
+            wire = rd.to_wire()
+            rd2 = dns.rdata.from_wire(dns.rdataclass.IN, rd.rdtype, wire, 0, len(wire))
+            self.assertIn(expected, rd.to_text())
+            self.assertEqual(rd.to_text(), rd2.to_text())
+
     def test_base64_rejects_non_alphabet(self):
         # base64.b64decode() silently discards characters outside the base64
         # alphabet, so a presentation form with junk in it used to be accepted
