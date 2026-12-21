@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.rdataset.Rdataset.processing_order()`` is no longer quadratic
+  for the weighted types, SRV and URI.  Ordering 16,000 SRV records of one
+  priority took about 9 seconds and now takes well under a tenth of one.
+
 * ``dns.flags.from_text()`` and ``dns.flags.edns_from_text()`` now reject
   ``FLAGn`` tokens naming a bit above 15.
 
