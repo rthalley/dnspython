@@ -815,6 +815,25 @@ class Tokenizer:
     def get_eol(self) -> str:
         return self.get_eol_as_token().value
 
+    def get_rest_of_line(self) -> str:
+        """Read and return the rest of the current line, without the
+        trailing newline.
+
+        Unlike get(), no tokenization is done: whitespace, comments and
+        other delimiters are returned as-is.  This is for text formats
+        whose value is the remainder of the line verbatim.
+        """
+
+        if self.ungotten_token is not None:
+            raise dns.exception.SyntaxError("get_rest_of_line() with an ungotten token")
+        chars = []
+        while True:
+            c = self._get_char()
+            if c == "" or c == "\n":
+                break
+            chars.append(c)
+        return "".join(chars)
+
     def get_ttl(self) -> int:
         """Read the next token and interpret it as a DNS TTL.
 
