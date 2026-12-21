@@ -70,6 +70,49 @@ def test_svcb_dot_default_port_when_h2_has_no_dohpath():
     assert infos[0].port == 853
 
 
+@pytest.mark.parametrize(
+    "svcb",
+    [
+        # An unknown mandatory key cannot be understood.
+        '1 r.example.net. mandatory=key123 alpn="dot" key123=abc',
+        # ech is not implemented by DDR processing.
+        '1 r.example.net. mandatory=ech alpn="dot" ech="AAT+DQAA"',
+        # Address hints are ignored in favor of the bootstrap address, so a
+        # record which makes them mandatory is not honored either.
+        '1 r.example.net. mandatory=ipv4hint alpn="dot" ipv4hint=192.0.2.1',
+    ],
+)
+def test_svcb_unsupported_mandatory_key_ignored(svcb):
+    # RFC 9462 section 3: a record with a mandatory parameter the client
+    # does not understand MUST NOT be used to discover a designated
+    # resolver.
+    assert _svcb_nameserver_kinds(svcb) == []
+
+
+def test_svcb_supported_mandatory_keys_kept():
+    kinds = _svcb_nameserver_kinds(
+        '1 r.example.net. mandatory=alpn,port alpn="dot" port=8530'
+    )
+    assert kinds == ["DoT"]
+    # An unknown key which is not mandatory is simply ignored.
+    kinds = _svcb_nameserver_kinds('1 r.example.net. alpn="dot" key123=abc')
+    assert kinds == ["DoT"]
+
+
+def test_svcb_unsupported_mandatory_does_not_block_other_records():
+    rrset = dns.rrset.from_text(
+        "_dns.resolver.arpa.",
+        7200,
+        "IN",
+        "SVCB",
+        '1 bad.example.net. mandatory=key123 alpn="dot" key123=abc',
+        '2 good.example.net. alpn="dot"',
+    )
+    answer = types.SimpleNamespace(nameserver="192.0.2.1", rrset=rrset)
+    infos = dns._ddr._extract_nameservers_from_svcb(answer)
+    assert [info.hostname for info in infos] == ["good.example.net"]
+
+
 def _svcb_doh_url(svcb_text):
     rrset = dns.rrset.from_text("_dns.resolver.arpa.", 7200, "IN", "SVCB", svcb_text)
     answer = types.SimpleNamespace(nameserver="192.0.2.1", rrset=rrset)

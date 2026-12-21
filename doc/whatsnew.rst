@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DDR processing now ignores an SVCB record which declares a mandatory
+  parameter key it does not honor, as RFC 9462 section 3 requires.
+  
 * ``dns.rdataset.Rdataset.processing_order()`` is no longer quadratic
   for the weighted types, SRV and URI.
 

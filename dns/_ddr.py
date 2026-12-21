@@ -129,12 +129,33 @@ class _SVCBInfo:
             return self.ddr_check_certificate(cert)
 
 
+# The SVCB parameter keys DDR processing actually honors.  A record which
+# declares any other key mandatory is incompatible and must not be used to
+# discover a designated resolver (RFC 9462 section 3, RFC 9460 section 8):
+# keys such as ech, ohttp, and docpath are not implemented here, address
+# hints are ignored in favor of the bootstrap address, and an unknown key
+# cannot be understood at all.
+_supported_mandatory_keys = frozenset(
+    {
+        dns.rdtypes.svcbbase.ParamKey.ALPN,
+        dns.rdtypes.svcbbase.ParamKey.NO_DEFAULT_ALPN,
+        dns.rdtypes.svcbbase.ParamKey.PORT,
+        dns.rdtypes.svcbbase.ParamKey.DOHPATH,
+    }
+)
+
+
 def _extract_nameservers_from_svcb(answer):
     bootstrap_address = answer.nameserver
     if not dns.inet.is_address(bootstrap_address):
         return []
     infos = []
     for rr in answer.rrset.processing_order():
+        mandatory = rr.params.get(dns.rdtypes.svcbbase.ParamKey.MANDATORY)
+        if mandatory is not None and not set(mandatory.keys).issubset(
+            _supported_mandatory_keys
+        ):
+            continue
         nameservers = []
         param = rr.params.get(dns.rdtypes.svcbbase.ParamKey.ALPN)
         if param is None:
