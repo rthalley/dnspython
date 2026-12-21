@@ -22,6 +22,7 @@ import unittest
 from io import BytesIO
 
 import dns.edns
+import dns.name
 import dns.wire
 
 
@@ -33,7 +34,7 @@ class OptionTestCase(unittest.TestCase):
         data = io.getvalue()
         self.assertEqual(data, b"data")
         self.assertEqual(dns.edns.option_from_wire(3, data, 0, len(data)), opt)
-        self.assertEqual(str(opt), "Generic 3")
+        self.assertEqual(str(opt), "Generic 3 64617461")
 
     def testECSOption_prefix_length(self):
         opt = dns.edns.ECSOption("1.2.255.33", 20)
@@ -257,7 +258,7 @@ class OptionTestCase(unittest.TestCase):
         opt.to_wire(io)
         data = io.getvalue()
         self.assertEqual(data, b"testing")
-        self.assertEqual(str(opt), "NSID testing")
+        self.assertEqual(str(opt), 'NSID "testing"')
         opt = dns.edns.NSIDOption(b"\xfe\xff")
         io = BytesIO()
         opt.to_wire(io)
@@ -433,6 +434,35 @@ class OptionTestCase(unittest.TestCase):
 
         opt = dns.edns.option_from_wire_parser(9999, dns.wire.Parser(wire1))
         self.assertEqual(opt, generic)
+
+    def test_option_from_text_round_trip(self):
+        options = [
+            dns.edns.ECSOption("192.0.2.0", 24, 32),
+            dns.edns.EDEOption(3),
+            dns.edns.EDEOption(17, "blocked; (x) \\ \n"),
+            dns.edns.EDEOption(9999, "hi"),
+            dns.edns.NSIDOption(b"testing"),
+            dns.edns.NSIDOption(b"\xfe\xff"),
+            dns.edns.NSIDOption(b""),
+            dns.edns.CookieOption(b"12345678", b"abcdefgh"),
+            dns.edns.CookieOption(b"12345678", b""),
+            dns.edns.ReportChannelOption(dns.name.from_text("agent.example.")),
+            dns.edns.EDEExtraTextLanguageOption("en"),
+            dns.edns.FilteringContactOption("mailto:support@example.com"),
+            dns.edns.FilteringOrganizationOption("The Example Organization"),
+            dns.edns.FilteringDBOption("Government Anti-Piracy Policies #1"),
+            dns.edns.GenericOption(65001, b"\x00\xff"),
+            dns.edns.GenericOption(65001, b""),
+        ]
+        for opt in options:
+            parsed = dns.edns.option_from_text(opt.to_text())
+            self.assertEqual(parsed, opt)
+            self.assertEqual(parsed.to_text(), opt.to_text())
+
+    def test_option_from_text_invalid(self):
+        for text in ("", "BOGUS 1", "EDE notanumber", "COOKIE zz", "Generic"):
+            with self.assertRaises(ValueError):
+                dns.edns.option_from_text(text)
 
     def test_to_generic(self):
         nsid = dns.edns.NSIDOption(b"testing")

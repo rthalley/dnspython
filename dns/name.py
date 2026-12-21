@@ -1312,6 +1312,10 @@ _MAXIMAL_OCTET = b"\xff"
 _MAXIMAL_OCTET_VALUE = ord(_MAXIMAL_OCTET)
 _AT_SIGN_VALUE = ord("@")
 _LEFT_SQUARE_BRACKET_VALUE = ord("[")
+_A_VALUE = ord("A")
+_Z_VALUE = ord("Z")
+_BACKTICK_VALUE = ord("`")
+_LEFT_BRACE_VALUE = ord("{")
 
 
 def _wire_length(labels):
@@ -1363,8 +1367,17 @@ def _absolute_predecessor(name: Name, origin: Name, prefix_ok: bool) -> Name:
     else:
         octets = bytearray(least_significant_label)
         octet = octets[-1]
+        # Decrementing needs special rules at the edges of the uppercase
+        # letters, as RFC 4034 6.1 says that when comparing names,
+        # uppercase letters compare as if they were their lower-case
+        # equivalents.  Decrementing "[" to "@" skips nothing, as the
+        # bytes between them are the uppercase letters, which compare
+        # after "`", and decrementing "A", which compares as "a", must
+        # go to "`" rather than "@" for the same reason.
         if octet == _LEFT_SQUARE_BRACKET_VALUE:
             octet = _AT_SIGN_VALUE
+        elif octet == _A_VALUE:
+            octet = _BACKTICK_VALUE
         else:
             octet -= 1
         octets[-1] = octet
@@ -1414,14 +1427,19 @@ def _absolute_successor(name: Name, origin: Name, prefix_ok: bool) -> Name:
             if octet == _MAXIMAL_OCTET_VALUE:
                 # We can't increment this, so keep looking.
                 continue
-            # Finally, something we can increment.  We have to apply a special rule for
-            # incrementing "@", sending it to "[", because RFC 4034 6.1 says that when
-            # comparing names, uppercase letters compare as if they were their
-            # lower-case equivalents. If we increment "@" to "A", then it would compare
+            # Finally, something we can increment.  We have to apply special rules
+            # for incrementing "@" and "Z", sending them to "[" and "{"
+            # respectively, because RFC 4034 6.1 says that when comparing names,
+            # uppercase letters compare as if they were their lower-case
+            # equivalents. If we increment "@" to "A", then it would compare
             # as "a", which is after "[", "\", "]", "^", "_", and "`", so we would have
-            # skipped the most minimal successor, namely "[".
+            # skipped the most minimal successor, namely "[".  Incrementing "Z",
+            # which compares as "z", to "[" would give a name that compares
+            # before the original name.
             if octet == _AT_SIGN_VALUE:
                 octet = _LEFT_SQUARE_BRACKET_VALUE
+            elif octet == _Z_VALUE:
+                octet = _LEFT_BRACE_VALUE
             else:
                 octet += 1
             octets[i] = octet

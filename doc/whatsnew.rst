@@ -7,8 +7,10 @@ What's New in dnspython
 -----------------------
 
 * ``dns.rdataset.Rdataset.processing_order()`` is no longer quadratic
-  for the weighted types, SRV and URI.  Ordering 16,000 SRV records of one
-  priority took about 9 seconds and now takes well under a tenth of one.
+  for the weighted types, SRV and URI.
+
+* ``dns.name.Name.successor()`` and ``predecessor()`` now handle the
+  uppercase-letter edges of the DNSSEC ordering correctly.
 
 * ``dns.flags.from_text()`` and ``dns.flags.edns_from_text()`` now reject
   ``FLAGn`` tokens naming a bit above 15.
@@ -17,43 +19,25 @@ What's New in dnspython
   than a ``dns.tsig.Key`` now uses ``dns.tsig.default_algorithm`` as the
   algorithm rather than the one from the message, in harmoning with how
   signing works.
-  
+
 * The DNSSEC validator now requires an RSA or DSA DNSKEY to have a key size
-  the relevant RFC allows.  RFC 3110 section 3 makes 512 to 4096 bits a
-  protocol limit on the RSA modulus, and RFC 2536 section 2 chooses the DSA
-  size parameter T such that ``0 <= T <= 8``, and dnspython has always
-  enforced both when writing a DNSKEY out, but ``from_dnskey()`` accepted any
-  key size the ``cryptography`` package would build.  An RSA DNSKEY with a 384
-  bit modulus therefore validated signatures, even though such a modulus can
-  be factored and the same key could not be written back out.  Such a DNSKEY
-  now fails validation with ``ValidationFailure``.
+  the relevant RFC allows.
 
 * ``dns.name.Name.to_text()`` is faster.  A name with nothing to escape is now
   converted in one step, instead of one label and one byte at a time, so e.g.
   ``www.example.com.`` takes about half the time it did.
 
 * A zone file with an SOA record at a name other than the origin now raises
-  ``dns.exception.SyntaxError`` with the filename and line number, instead of
-  a bare ``ValueError`` from the transaction layer.
+  ``dns.exception.SyntaxError`` with the filename and line number.
 
 * ``dns.serial.Serial`` comparisons with an int operand no longer wrap the
   int modulo ``2**bits`` when it lies outside the serial number space.
   The wrap made e.g. ``Serial(5) == 2**32 + 5`` true even though the two
   hash differently, so dict and set lookups by such an int missed the
-  ``Serial`` key they compared equal to.  An out-of-range int is now
-  simply not equal, and ordering against it raises ``TypeError``.  The
-  constructor also rejects non-int values and a ``bits`` below 1, which
-  previously produced a float serial value or a degenerate serial space.
+  ``Serial`` key they compared equal to.
 
 * ``dns.dnssec.sign_zone()`` now stores the RRSIG signer name and the NSEC
-  next name with the relativity of the zone it is signing.  Both were taken
-  from ``zone.origin``, which is always absolute, so signing a relativized
-  zone (the default for ``dns.zone.from_text()`` and
-  ``dns.zone.from_file()``) left absolute names in rdata that the rest of the
-  zone keeps relative.  A zone was therefore not equal to itself written out
-  and read back, and ``dns.dnssec.validate()``, which looks the signer up in
-  the key dictionary verbatim, could validate the reloaded zone but not the
-  one in memory.
+  next name with the relativity of the zone it is signing.
 
 * The ``getnameinfo()`` installed by
   ``dns.resolver.override_system_resolver()`` now returns the port number as
@@ -62,18 +46,13 @@ What's New in dnspython
 
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
-  ``https`` scheme.  The resolver already rejected non-HTTPS nameserver
-  URLs, but the query functions and ``DoHNameserver`` handed the URL to
-  the HTTP client unchecked, so an ``http://`` URL silently sent the
-  query in plaintext, defeating the ``verify`` default.  Such URLs now
-  raise ``ValueError`` before anything is sent.
-  
+  ``https`` scheme.
+
 * The DNSSEC validator now requires that the RRset's owner name is a subdomain
   of the RRSIG's signer.  Thanks to Juhan Lee (Webin Studio).
 
 * ``dns.message.make_response()`` now copies the CD bit of the query into the
-  response, as RFC 4035 section 3.2.2 requires of a name server.  It copied
-  only RD.  The AD bit is still not copied, as it is the name server's to set.
+  response, as RFC 4035 section 3.2.2 requires of a name server.
 
 * The rdata implementation class cache is now bounded.  Thanks to @practiccollie
   for reporting the issue.
@@ -81,74 +60,32 @@ What's New in dnspython
 * The CERT certificate type, the APL address family and prefix, the ECS
   source and scope prefix lengths, and the offset and width of a
   ``$GENERATE`` modifier must now be ASCII digits when read from text.
-  Python's ``int()`` also accepts non-ASCII decimal digits, a sign, and
-  underscores, so e.g. a CERT type written with an Arabic-Indic digit was
-  read as a different type, and an APL prefix of ``2_4`` was read as 24.
+
 
 * An out-of-range TTL is now rejected when it is set instead of being
-  stored and crashing later.  ``dns.ttl.make()`` returned an integer
-  TTL unchecked, ``dns.rdataset.Rdataset`` stored its TTL unchecked,
-  and ``dns.update.UpdateMessage`` converted the TTL with ``int()``,
-  so e.g. an rdataset created with a TTL of -5 or 4294967296, or an
-  update added with such a TTL, only failed in ``to_wire()`` with a
-  ``struct.error``, a TTL of ``300.9`` was silently truncated to 300,
-  and a TTL written with non-ASCII digits was read as a number.  Such
-  TTLs now raise ``dns.ttl.BadTTL`` (or ``ValueError`` for a value
-  that is not an integer or a string) when they are set, and a string
-  TTL such as ``"1h"`` is accepted wherever ``dns.ttl.make()`` is
-  used, as it already was by ``Rdataset.update_ttl()``.
+  stored and crashing later.
 
 * DDR now validates the ``dohpath`` of a designated resolver before using it to
-  build a DoH URL.  RFC 9461 section 5 says the value is a URI template encoded
-  in UTF-8, but dnspython decoded it without checking, so a ``dohpath`` which
-  was not valid UTF-8 raised ``UnicodeDecodeError`` out of ``try_ddr()``,
-  discarding the whole SVCB answer including the DoT and DoQ resolvers
-  designated alongside it, and the ``urlparse()`` call meant to check the URL
-  discarded its result, so a ``dohpath`` holding a space, a control character,
-  or a template expression dnspython cannot expand went into the URL as it was.
-  Such a ``dohpath`` now only rules out the DoH nameserver.
+  build a DoH URL.
 
 * ``dns.resolver.Resolver.resolve()`` and
   ``dns.asyncresolver.Resolver.resolve()`` no longer sleep past the lifetime
-  between passes over the nameservers.  The backoff between passes, up to
-  2 seconds, is now capped at the lifetime that is left, so
-  ``LifetimeTimeout`` is raised when the lifetime ends rather than up to
-  2 seconds later.
+  between passes over the nameservers.
 
 * ``dns.zone.Zone.to_file()`` and ``dns.zone.Zone.to_text()`` now end every
-  line with *nl*.  Only the last line written for each name used it; the
-  other rdatasets and rdatas at that name were still separated by ``"\n"``,
-  so ``nl="\r\n"``, or the default on Windows, gave mixed line endings.
+  line with *nl*.
 
 * The LOC size, horizontal precision, and vertical precision are now rounded
   down to a value the wire format can hold when the rdata is created.  The
-  wire form of each is a single digit times a power of ten (RFC 1876 section
-  2), so ``123m`` was already sent as ``100m``, but the rdata kept 12300 cm and
-  ``to_text()`` still printed ``123.00m``.  An rdata read from text and the
-  same rdata read back from its own wire form compared equal but printed
-  different values.  The constructor now also raises ``ValueError`` for a size
+  constructor now also raises ``ValueError`` for a size
   or precision the wire format cannot hold, which previously only failed in
   ``to_wire()``.
 
 * The IDNA codecs now lowercase an ACE label before punycode-decoding it.
-  A-labels are case-insensitive (RFC 4343), and RFC 3490 section 4.2
-  lowercases before decoding, but the label was decoded as received.
-  Python's punycode decoder keeps the case of the basic code points, so
-  ``xn--Mnchen-3ya.example.`` and ``xn--mnchen-3ya.example.``, which are the
-  same name and compare equal, came out of ``dns.name.Name.to_unicode()`` as
-  ``MüNCHEN.example.`` and ``münchen.example.``.  Whoever published the
-  record therefore picked the capitalization a name was displayed or logged
-  with, and anything keyed on the decoded text saw one name as two.  This
-  affected every codec except ``dns.name.IDNA_2008_Strict``.
 
 * ``dns.name.Name.to_unicode()`` now raises ``dns.name.IDNAException`` for an
   ACE label whose punycode is not the canonical encoding of the U-label it
-  decodes to, as the strict IDNA codecs already did.  RFC 3492 section 3.1
-  only puts the delimiter in the encoding when the basic code point string is
-  non-empty, but the decoder splits at the last delimiter, so
-  ``xn---8ru.example.`` decoded to the same U-label as ``xn--8ru.example.``,
-  and the two names, which are different and do not compare equal, were
-  displayed and logged as the same text.
+  decodes to, as the strict IDNA codecs already did.
 
 * read_rrsets() no longer has quadratic CPU behavior.  Thanks to @practiccollie.
 
@@ -158,22 +95,10 @@ What's New in dnspython
 * The IDNA 2003 codec now rejects a label which nameprep maps to text
   containing a full stop, e.g. ``www\u2024example.com`` (U+2024, ONE DOT
   LEADER) or ``www\ufe52example.com`` (U+FE52, SMALL FULL STOP).
-  ``dns.name.from_text()`` splits the text into labels before encoding each
-  one, and the NFKC normalization done by ``encodings.idna.ToASCII()`` then
-  turned the label into ``www.example``, so the name became the two-label
-  ``www\.example.com.`` while Python's ``idna`` codec, ``socket.getaddrinfo()``,
-  and the ``idna`` package all read the same text as ``www.example.com.``.  The
-  codec is the default when the ``idna`` package is not installed.  The label
-  now raises ``dns.name.IDNAException``; escaped full stops are still accepted.
 
 * ``dns.resolver.Resolver.try_ddr()`` and
   ``dns.asyncresolver.Resolver.try_ddr()`` no longer reuse a cached
   ``_dns.resolver.arpa`` SVCB answer after the configured nameservers change.
-  The answer cache is keyed only by name, type, and class, so a second
-  ``try_ddr()`` call could reinstall the encrypted endpoint designated by the
-  previously configured resolver without querying the new one.  RFC 9462
-  section 4.1 forbids reusing a designation discovered through one resolver in
-  place of another, so the lookup now bypasses the answer cache.
 
 * DSA has been deprecated since cryptography 47, and as of cryptography 51, attempting
   to use it emits deprecation warnings.  To avoid DSA deprecation warnings in typical
@@ -189,10 +114,6 @@ What's New in dnspython
   label byte into one accumulator with no separators.  The old hash ignored
   label boundaries, so names like ``a.bc.`` and ``ab.c.``, or any two names
   with the same concatenated lowercased label bytes, shared a hash value.
-  Those collisions are trivial to produce in bulk, and every ``dict`` or
-  ``set`` keyed by ``Name`` (the ``dns.message.Message`` RRset index, zone
-  nodes, the resolver cache) degrades to O(n) per lookup when the keys collide,
-  so parsing one crafted message or zone did O(n\ :sup:`2`) work.
 
 * DNS-over-HTTPS responses larger than the maximum DNS message size of 65535
   octets are now rejected with ``dns.exception.TooBig``.  Previously the
@@ -205,193 +126,91 @@ What's New in dnspython
   Thanks to Ugur Celik (ucsurf) for discovering and reporting this issue.
 
 * Receiving on a DNS-over-QUIC or DNS-over-HTTP/3 stream no longer
-  occasionally times out when the response has arrived.  If the response
-  arrived between the receiver checking for it and starting to wait, the
-  wake-up was lost and the receiver waited until the timeout.  This could
-  happen with the synchronous API, and with the asyncio API on Python 3.11.
+  occasionally times out when the response has arrived.
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
 * ``dns.update.UpdateMessage.present()`` now gives the prerequisite RRs a TTL
-  of 0 when passed an rdataset, as RFC 2136 section 2.4.2 requires.  It used
-  the rdataset's TTL, which section 3.2.3 tells the server to reject with
-  FORMERR.  The rdata and text forms already used 0.
+  of 0 when passed an rdataset, as RFC 2136 section 2.4.2 requires.
 
 * A LOC latitude beyond 90 degrees or longitude beyond 180 degrees, e.g.
-  ``90 0 1 N`` or a float latitude of ``90.5``, is now rejected.  Only the
-  degrees were checked, so such a record was accepted in text form, but
-  ``from_wire()`` rejected its wire form with ``FormError``.
+  ``90 0 1 N`` or a float latitude of ``90.5``, is now rejected.
 
 * A ``$GENERATE`` line may now give its class before its TTL, e.g.
-  ``$GENERATE 1-2 host$ IN 300 A 10.0.0.$``, as ordinary records already could
-  and as BIND documents.  Such a line raised ``SyntaxError``, so the zone
-  failed to load.
+  ``$GENERATE 1-2 host$ IN 300 A 10.0.0.$``.
 
 * Names on the right-hand side of a ``$GENERATE`` line now use the IDNA codec
-  of the zone file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
-  ``dns.zone.from_file()``, or the one chosen by ``$UNICODE``, as the owner
-  names on the same line and the names of ordinary records already did.  They
-  were read with the default codec, so with ``IDNA_2003`` an ``NS`` target
-  such as ``straße`` became ``strasse`` in an ordinary record but
-  ``xn--strae-oqa`` in a generated one.
+  of the zone file.
 
 * Names in a zone file read with ``$INCLUDE`` now use the IDNA codec of the
-  including file, i.e. the *idna_codec* given to ``dns.zone.from_text()`` or
-  ``dns.zone.from_file()``, or the one chosen by ``$UNICODE``.  The included
-  file was read with the default codec, so with ``IDNA_2003`` a name such as
-  ``straße`` became ``strasse`` in the zone file but ``xn--strae-oqa`` in the
-  included file.
+  including file.
 
 * An SVCB or HTTPS parameter written in the generic ``keyNNNNN`` form must
-  now be exactly the wire format of the parameter.  Trailing octets after the
-  value were silently dropped, so ``key3="443"`` was read as ``port="13364"``
-  and ``key3=\000\053\000`` as ``port="53"``, while ``from_wire()`` rejected
-  the same octets with ``FormError``.
+  now be exactly the wire format of the parameter.
 
 * ``dns.message.make_response()`` now copies the DO bit of the query into
-  the response, as RFC 3225 section 3 requires.  The response's EDNS flags
-  were always 0, so a server built on ``make_response()`` answered a query
-  with DO set with DO clear.
+  the response, as RFC 3225 section 3 requires.
 
 * A padded response is now padded only up to the requester's maximum payload
-  size (RFC 7830 section 4).  The padding to the next 468-byte block was added
-  without that limit, so a response that fit unpadded but not padded raised
-  ``dns.exception.TooBig``, even with ``prefer_truncation=True``.
+  size (RFC 7830 section 4).
 
-* A padded, TSIG-signed message is now padded to the requested multiple.  The
-  padding is computed from the uncompressed size of the TSIG, but
-  ``dns.message.Message.to_wire()`` let the renderer compress the TSIG owner
-  name, so a message whose key name shares a suffix with a name already in the
-  message, e.g. the key ``axfr.example.`` in an ``example.`` zone transfer,
-  came out short of the multiple by the number of octets compression saved.
-  The size of such a message therefore varied with the query it carried, which
-  is what the padding of RFC 8467 exists to prevent.
+* A padded, TSIG-signed message is now padded to the requested multiple.
 
 * The text form of NID and L64 records may now omit leading zeros in a group,
-  e.g. ``14:4fff:ff20:ee64``.  RFC 6742 gives the NodeID and Locator64 fields
-  the syntax used for AAAA records, only without ``::``, and BIND writes them
-  without leading zeros, but such a record was rejected.
+  e.g. ``14:4fff:ff20:ee64``.
 
 * Text output with the ``want_generic`` style no longer raises
-  ``dns.name.NeedAbsoluteNameOrOrigin`` for rdata with relative names, e.g. in
-  a zone loaded with ``relativize=True``.  The style's origin is now used to
-  make the names absolute in the generic wire data.
+  ``dns.name.NeedAbsoluteNameOrOrigin`` for rdata with relative names.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
-  malformed ``$GENERATE`` range.  A range with a second step, e.g.
-  ``1-5/2/3``, was read as ``1-2/3``, so a zone file using it silently
-  generated different records, and a missing number (``1-``, ``1-4/``), a step
-  of zero (``1-4/0``), or a step without a start-stop range (``1/4``) raised
-  ``ValueError`` or ``AssertionError``.  With ``python -O`` a step of zero was
-  returned, and loading a zone file with it raised ``ValueError``.
+  malformed ``$GENERATE`` range.
 
 * ``dns.btreezone.ImmutableVersion.bounds()`` no longer returns a name beneath
-  a delegation point as the left bound.  Glue was skipped when looking for the
-  right bound but not for the left one, so for a query name whose canonical
-  predecessor is glue, e.g. ``sub-x.example.`` in a zone that delegates
-  ``sub.example.`` and has ``ns1.sub.example.`` glue, the left bound was an
-  occluded name rather than the delegation point.  A server using ``bounds()``
-  for on-the-fly denial of existence put that glue name in an NSEC record,
-  which discloses it and does not validate, as RFC 4035 section 2.3 gives NSEC
-  records only to names with authoritative data or a delegation NS RRset.
+  a delegation point as the left bound.
 
 * ``dns.btreezone.ImmutableVersion.bounds()`` now returns the apex as the
   closest encloser of a name that shares no label with either bound in a
-  relativized zone, which is the default for ``dns.zone.from_text()`` and
-  ``dns.zone.from_file()``.  The common labels were counted from the end of
-  the name, and a count of zero, which only happens for relative names,
-  selected the whole name instead of the empty one, so e.g. ``m.example.`` in
-  a zone whose bounds are ``b.example.`` and ``ns1.example.`` got itself as
-  its closest encloser.  A server using ``bounds()`` for on-the-fly denial of
-  existence would then prove the wrong thing: the closest encloser proof of
-  RFC 5155 section 7.2.1 asserts that the closest encloser exists, so a
-  nonexistent name was named as an existing one, and the next closer name and
-  the wildcard derived from it (RFC 4035 section 3.1.3.2) were below the query
-  name rather than below its parent.
+  relativized zonefile.
 
 * Add private and public key serialization to and from JWK files and BIND
   private key files via the ``Key`` class methods.
 
 * WKS records with a trailing zero octet in the service bitmap, and ISDN
   records with a zero-length subaddress, are now rejected when read from the
-  wire.  The presentation format of a WKS record lists the services whose bits
-  are set, so two such records could have the same text and different rdata,
-  and writing an RRset holding both with ``to_text()`` and reading it back
-  lost one of them.  An empty ISDN subaddress cannot be told apart from an
-  absent one, which ``to_wire()`` does not write, so ``from_wire()`` followed
-  by ``to_wire()`` rewrote the rdata.
+  wire.
 
 * ``dns.name.from_text()`` is faster.  A name without escapes is now split at
-  its dots, instead of being read one byte at a time, so e.g.
-  ``www.example.com.`` takes about half the time it did.  Names with escapes
-  take about a quarter less time.
+  its dots, instead of being read one byte at a time.
 
 * ECDSA and DSA DNSKEY public keys with octets after the key material are now
-  rejected.  RFC 6605 section 4 and RFC 2536 section 2 fix the length of the
-  key, but the extra octets were ignored, so such a DNSKEY, which has a
-  different key tag than the real one, validated the real key's signatures.
+  rejected.
 
 * RSA DNSKEY public keys with leading zero octets in the exponent or modulus,
   or with a 3-octet exponent length prefix for an exponent of 255 octets or
   fewer, are now rejected as required by RFC 3110 section 2.
 
-* HIP records now reject an empty HIT or an empty public key.  The
-  presentation format (RFC 8005 section 6) separates the fields with
-  whitespace and has no way to write an empty one, so ``to_text()`` of such a
-  record, e.g. one received from the wire, could not be read back, or was read
-  back as a different record with the following fields shifted into the HIT
-  and the public key.  A ``dns.exception.FormError`` is now raised when such
-  an rdata is read from the wire.
+* HIP records now reject an empty HIT or an empty public key.
 
 * ``dns.dnssec.sign_zone()`` now gives NSEC records, and their RRSIGs, the
   lesser of the SOA MINIMUM field and the SOA TTL as their TTL, as RFC 9077
-  requires.  The SOA MINIMUM field alone was used, so in a zone whose SOA TTL
-  is lower than its MINIMUM, resolvers that use NSEC records aggressively (RFC
-  8198) kept denying names for longer than the negative caching TTL of the
-  zone.
+  requires.
 
 * The text form of an IPSECKEY record may now omit the public key, which RFC
-  4025 section 3.1 makes optional, e.g. ``10 1 0 192.0.2.38`` with algorithm
-  0, which means that no key is present.  Such a record could not be read from
-  a zone file, and when one was read from the wire, ``from_text()`` could not
-  read back what ``to_text()`` wrote for it, which also ended with a space.
+  4025 section 3.1 makes optional.
 
 * The DS, CDS, DLV, DNSKEY, CDNSKEY, CERT, TLSA, SMIMEA, SSHFP, RRSIG, and SIG
   rdata types now reject an empty digest, key, certificate, certificate
   association data, fingerprint, or signature when read from the wire, and all
-  but RRSIG and SIG also reject it when the rdata is constructed.  These fields
-  are last in the rdata and cannot be empty in the presentation format, so
-  ``to_text()`` wrote a record ending in a space that ``from_text()`` then
-  rejected.  Only types without a fixed length for the field were affected,
-  e.g. a DS with an unknown digest type or a TLSA with matching type 0, but
-  every DNSKEY, CERT, and RRSIG was.  A record received in a zone transfer
-  could be written to a zone file that could not be read back.  KEY records
-  are unchanged, as RFC 2535 allows a KEY with no key.
+  but RRSIG and SIG also reject it when the rdata is constructed.
 
 * KEY records now reject a key that disagrees with the type flags: a NOKEY
-  record with key material, or a record of any other type with no key.  RFC
-  2535 section 3.1.2 says a NOKEY record stops after the algorithm octet, and
-  the text form (section 7.1) can only leave the key out when the type is
-  NOKEY, so ``from_text()`` already enforced this but the wire parser and the
-  constructor did not, and ``to_text()`` of such a record, e.g. one received in
-  a zone transfer, could not be read back.  A ``dns.exception.FormError`` is
-  now raised when such an rdata is read from the wire.
+  record with key material, or a record of any other type with no key.
 
 * The text form of NSEC, NSEC3, and CSYNC type bitmaps now accepts ``TYPE0``
-  and keeps it, so a record with the TYPE0 bit set, e.g. one received in a
-  zone transfer, can be written to a zone file and read back unchanged.  The
-  bit cannot be dropped, as the record is signed and its RRSIG would no
-  longer validate.
+  and keeps it.
 
 * The rdata types whose value is a single base64 block, i.e. DHCID, HHIT, BRID,
-  and OPENPGPKEY, now reject an empty value, like the TXT family does.  The
-  presentation format of these types (RFC 4701 section 3.2, RFC 7929 section
-  2.3, RFC 9886) has no way to write an empty value, so ``to_text()`` returned
-  an empty string which ``from_text()`` then rejected.  The wire parser accepted
-  a zero-length rdata, so a message received from the network could be written
-  out with ``to_text()`` and then could not be read back in.  A
-  ``dns.exception.FormError`` is now raised when such an rdata is read from the
-  wire.
+  and OPENPGPKEY, now reject an empty value, like the TXT family does.
 
 * The type annotation of ``public_key()`` on the ``dns.dnssecalgs`` private
   key classes is now ``dns.dnssecalgs.base.GenericPublicKey``, as declared by
@@ -404,14 +223,7 @@ What's New in dnspython
   satisfy a type checker.
 
 * ``dns.query.https()`` now accounts for the ``Age`` response header when it
-  sets the TTL of a response.  RFC 8484 section 5.1 requires a DoH client to
-  do so: an RRset received with a TTL of 600 that a shared HTTP cache has held
-  for 250 seconds has 350 seconds of lifetime left.  The synchronous DoH path
-  returned the response as it arrived, so a cached answer kept its full TTL
-  and was reused for longer than the server said it was valid.  The response's
-  age is now subtracted from every RRset TTL in the answer, authority, and
-  additional sections, and a TTL never goes below zero.  The asynchronous DoH
-  path is not changed yet.
+  sets the TTL of a response.  ``dns.asyncquery.https()`` does the same.
 
 2.9.2
 -----
