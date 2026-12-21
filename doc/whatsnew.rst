@@ -6,6 +6,12 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.name.Name.successor()`` and ``predecessor()`` now handle the
+  uppercase-letter edges of the DNSSEC ordering correctly: incrementing
+  ``Z`` goes to ``{`` rather than ``[``, which compared before the
+  original name, and decrementing ``A`` goes to a backtick rather than
+  ``@``.
+
 * ``dns.flags.from_text()`` and ``dns.flags.edns_from_text()`` now reject
   ``FLAGn`` tokens naming a bit above 15.
 
