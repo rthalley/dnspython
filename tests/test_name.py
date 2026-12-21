@@ -1407,6 +1407,36 @@ class NameTestCase(unittest.TestCase):
         assert origin.successor(origin, True) == origin
         assert origin.predecessor(origin, True) == origin
 
+    def test_predecessor_and_successor_uppercase_edges(self):
+        # Uppercase letters compare as their lower-case equivalents, so
+        # incrementing "Z" must go to "{" rather than "[", which would
+        # compare before the original name, and decrementing "A" must
+        # go to "`" rather than "@", which would skip the bytes between
+        # "@" and "a".
+        origin = dns.name.from_text("example.")
+        name = dns.name.Name([b"a" * 62 + b"Z", b"example", b""])
+        successor = name.successor(origin, prefix_ok=False)
+        self.assertEqual(successor, dns.name.Name([b"a" * 62 + b"{", b"example", b""]))
+        self.assertTrue(successor > name)
+        self.assertEqual(successor.predecessor(origin, prefix_ok=False), name)
+
+        name = dns.name.from_text("A.example.")
+        predecessor = name.predecessor(origin)
+        self.assertEqual(
+            predecessor,
+            dns.name.Name(
+                [
+                    b"\xff" * 53,
+                    b"\xff" * 63,
+                    b"\xff" * 63,
+                    b"`" + b"\xff" * 62,
+                    b"example",
+                    b"",
+                ]
+            ),
+        )
+        self.assertTrue(predecessor < name)
+
     def test_predecessor_and_successor_errors(self):
         name = dns.name.from_text("name", None)
         origin = dns.name.from_text("origin", None)  # note Relative!
