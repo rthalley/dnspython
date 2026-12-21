@@ -1,6 +1,6 @@
 [build-system]
 build-backend = "uv_build"
-requires = ["uv_build>=0.9.21,<0.14.0"]
+requires = ["uv_build>=0.9.21,<0.15.0"]
 
 [project]
 authors = [{ name = "Bob Halley", email = "halley@dnspython.org" }]
