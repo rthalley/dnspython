@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DDR processing now ignores an SVCB record which declares a mandatory
+  parameter key it does not honor, as RFC 9462 section 3 requires.  Other
+  records in the same response are still used.
+
 * ``dns.flags.from_text()`` and ``dns.flags.edns_from_text()`` now reject
   ``FLAGn`` tokens naming a bit above 15.
 
