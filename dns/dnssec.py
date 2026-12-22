@@ -1100,7 +1100,7 @@ def _sign_zone_nsec(
             types = set([rdataset.rdtype for rdataset in node.rdatasets])
             if dns.rdatatype.NS in types and name != apex:
                 # RFC 4035 section 2.3: glue at a delegation is not listed.
-                types &= {dns.rdatatype.NS, dns.rdatatype.DS}
+                types &= {dns.rdatatype.NS, dns.rdatatype.DS, dns.rdatatype.DELEG}
             types |= mandatory_types
             windows = Bitmap.from_rdtypes(list(types))
             rrset = dns.rrset.from_rdata(
@@ -1169,13 +1169,12 @@ def _need_pyca(*args, **kwargs):
 
 if dns._features.have("dnssec"):
     from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives.asymmetric import ec  # pylint: disable=W0611
-    from cryptography.hazmat.primitives.asymmetric import ed448  # pylint: disable=W0611
-    from cryptography.hazmat.primitives.asymmetric import rsa  # pylint: disable=W0611
     from cryptography.hazmat.primitives.asymmetric import (  # pylint: disable=W0611
+        ec,  # pylint: disable=W0611
+        ed448,  # pylint: disable=W0611
         ed25519,
         mldsa,  # pylint: disable=W0611
-        rsa,  # pylint: disable=W0611  # pylint: disable=W0611
+        rsa,  # pylint: disable=W0611  # pylint: disable=W0611  # pylint: disable=W0611
     )
 
     from dns.dnssecalgs import (  # pylint: disable=C0412
