@@ -7,14 +7,11 @@ What's New in dnspython
 -----------------------
 
 * The text form of an IPSECKEY or AMTRELAY gateway address and of an NID or
-  L64 id is now canonical, as it already was for AAAA records, so a record
-  read from a zone file prints the same as one read from the wire.  An IPv6
-  gateway was printed exactly as given, e.g. ``2001:0DB8::1``, and an id kept
-  the case and leading zeros it was written with.
+  L64 id is now canonical, as it already was for AAAA records.
 
 * DDR processing now ignores an SVCB record which declares a mandatory
   parameter key it does not honor, as RFC 9462 section 3 requires.
-  
+
 * ``dns.rdataset.Rdataset.processing_order()`` is no longer quadratic
   for the weighted types, SRV and URI.
 
