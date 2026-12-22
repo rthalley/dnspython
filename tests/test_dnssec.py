@@ -1514,6 +1514,32 @@ class DNSSECMiscTestCase(unittest.TestCase):
                     zone.find_rdataset(name, "RRSIG", covers="NSEC").ttl, 300
                 )
 
+    def test_sign_zone_nsec_types_at_delegation(self):
+        # RFC 4035 section 2.3: at a delegation, the NSEC lists only the types
+        # the parent is authoritative for, and NS.
+        privkey = ed25519.Ed25519PrivateKey.generate()
+        dnskey = dns.dnssec.make_dnskey(privkey.public_key(), dns.dnssec.ED25519)
+        for relativize in (True, False):
+            zone = dns.zone.from_text(
+                "@ 3600 IN SOA ns.other. hostmaster.other. 1 2 3 4 5\n"
+                "@ 3600 IN NS ns.other.\n"
+                "@ 3600 IN A 10.0.0.1\n"
+                "sub 3600 IN NS sub\n"
+                f"sub 3600 IN DS 12345 13 2 {'00' * 32}\n"
+                "sub 3600 IN A 10.0.0.2\n"
+                "sub 3600 IN AAAA 2001:db8::2\n"
+                "sub 3600 IN TXT occluded\n",
+                "example.",
+                relativize=relativize,
+            )
+            dns.dnssec.sign_zone(zone, keys=[(privkey, dnskey)], lifetime=3600)
+            for name, types in (
+                ("@", "A NS SOA RRSIG NSEC DNSKEY"),
+                ("sub", "NS DS RRSIG NSEC"),
+            ):
+                nsec = zone.find_rdataset(name, "NSEC")[0]
+                self.assertEqual(nsec.to_text().split(" ", 1)[1], types)
+
 
 @unittest.skipUnless(dns.dnssec._have_pyca, "Python Cryptography cannot be imported")
 class DNSSECMakeDSTestCase(unittest.TestCase):

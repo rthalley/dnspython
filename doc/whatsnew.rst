@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
+  lists the types of glue records, as RFC 4035 section 2.3 requires.
+
 * The right-hand side of a ``$GENERATE`` line may now be quoted, e.g.
   ``$GENERATE 1-2 host$ MX "10 mail$"``, so it may contain spaces.
 
