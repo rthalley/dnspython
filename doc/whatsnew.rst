@@ -6,6 +6,12 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The text form of an IPSECKEY or AMTRELAY gateway address and of an NID or
+  L64 id is now canonical, as it already was for AAAA records, so a record
+  read from a zone file prints the same as one read from the wire.  An IPv6
+  gateway was printed exactly as given, e.g. ``2001:0DB8::1``, and an id kept
+  the case and leading zeros it was written with.
+
 * DDR processing now ignores an SVCB record which declares a mandatory
   parameter key it does not honor, as RFC 9462 section 3 requires.
   

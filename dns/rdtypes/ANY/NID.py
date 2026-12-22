@@ -23,8 +23,9 @@ class NID(dns.rdata.Rdata):
                 raise ValueError("invalid nodeid")
             self.nodeid = dns.rdata._hexify(nodeid, 4, ":")
         else:
-            dns.rdtypes.util.parse_formatted_hex(nodeid, 4, 4, ":")
-            self.nodeid = nodeid
+            self.nodeid = dns.rdata._hexify(
+                dns.rdtypes.util.parse_formatted_hex(nodeid, 4, 4, ":"), 4, ":"
+            )
 
     def to_styled_text(self, style: dns.rdata.RdataStyle) -> str:
         return f"{self.preference} {self.nodeid}"

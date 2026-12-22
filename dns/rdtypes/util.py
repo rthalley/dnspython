@@ -52,13 +52,11 @@ class Gateway:
                 raise SyntaxError(f"invalid {self.name} for type 0")
             self.gateway = None
         elif self.type == 1:
-            # check that it's OK
             assert isinstance(self.gateway, str)
-            dns.ipv4.inet_aton(self.gateway)
+            self.gateway = dns.ipv4.canonicalize(self.gateway)
         elif self.type == 2:
-            # check that it's OK
             assert isinstance(self.gateway, str)
-            dns.ipv6.inet_aton(self.gateway)
+            self.gateway = dns.ipv6.canonicalize(self.gateway)
         elif self.type == 3:
             if not isinstance(self.gateway, dns.name.Name):
                 raise SyntaxError(f"invalid {self.name}; not a name")
