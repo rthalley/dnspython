@@ -1880,6 +1880,12 @@ def _getaddrinfo(
         return _original_getaddrinfo(host, service, family, type, proto, flags)
     except Exception:
         pass
+    if isinstance(host, bytes):
+        # The system's getaddrinfo() also accepts bytes; trio and anyio pass them.
+        try:
+            host = host.decode("ascii")
+        except UnicodeDecodeError:
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
     # Something needs resolution!
     try:
         assert _resolver is not None
