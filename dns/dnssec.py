@@ -1097,9 +1097,11 @@ def _sign_zone_nsec(
         node = txn.get_node(name)
         # "is not None" because the empty name is False: its length is 0.
         if node and next_secure is not None:
-            types = (
-                set([rdataset.rdtype for rdataset in node.rdatasets]) | mandatory_types
-            )
+            types = set([rdataset.rdtype for rdataset in node.rdatasets])
+            if dns.rdatatype.NS in types and name != apex:
+                # RFC 4035 section 2.3: glue at a delegation is not listed.
+                types &= {dns.rdatatype.NS, dns.rdatatype.DS}
+            types |= mandatory_types
             windows = Bitmap.from_rdtypes(list(types))
             rrset = dns.rrset.from_rdata(
                 name,
