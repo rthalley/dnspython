@@ -229,7 +229,8 @@ What's New in dnspython
   satisfy a type checker.
 
 * ``dns.query.https()`` now accounts for the ``Age`` response header when it
-  sets the TTL of a response.  ``dns.asyncquery.https()`` does the same.
+  sets the TTL of a response, including over HTTP/3.
+  ``dns.asyncquery.https()`` does the same.
 
 2.9.2
 -----
