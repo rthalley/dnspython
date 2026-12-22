@@ -842,6 +842,26 @@ class GenerateTestCase(unittest.TestCase):
         self.assertEqual(z.find_rdataset("host2", "A").ttl, 300)
         self.assertEqual(z.find_rdataset("@", "SOA").ttl, 300)
 
+    def testGenerateQuotedRhs(self):
+        # The quotes only delimit the right-hand side, they are not in the rdata.
+        for rdtype, rhs, expected in [
+            ("MX", '"0 ."', "0 ."),
+            ("MX", '"10 mail$"', "10 mail2"),
+            ("TXT", '"v$ w"', '"v2" "w"'),
+            ("TXT", r'"\"v$ w\""', '"v2 w"'),
+            ("TXT", r'"a\$b$"', '"a$b2"'),
+            ("TXT", r"\"v$", r'"\"v2"'),
+        ]:
+            with self.subTest(rdtype=rdtype, rhs=rhs):
+                z = dns.zone.from_text(
+                    "@ 3600 IN SOA foo bar 1 2 3 4 5\n"
+                    "@ 3600 IN NS ns1\n"
+                    f"$GENERATE 1-2 host$ {rdtype} {rhs}\n",
+                    "example.",
+                )
+                rds = z.find_rdataset("host2", rdtype)
+                self.assertEqual(rds[0].to_text(), expected)
+
     def testUnknownRdatatype(self):
         def bad():
             dns.zone.from_text("$GENERATE 1-10 fooo$ BOGUSTYPE $.0", "example")

@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The right-hand side of a ``$GENERATE`` line may now be quoted, e.g.
+  ``$GENERATE 1-2 host$ MX "10 mail$"``, so it may contain spaces.
+
 * The text form of an IPSECKEY or AMTRELAY gateway address and of an NID or
   L64 id is now canonical, as it already was for AAAA records.
 

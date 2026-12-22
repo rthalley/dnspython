@@ -456,13 +456,16 @@ class Reader:
         try:
             rdtype = dns.rdatatype.from_text(token.value)
             token = self.tok.get()
-            if not token.is_identifier():
+            if not (token.is_identifier() or token.is_quoted_string()):
                 raise dns.exception.SyntaxError
         except Exception:
             raise dns.exception.SyntaxError(f"unknown rdatatype '{token.value}'")
 
         # rhs (required)
         rhs = token.value
+        if token.is_quoted_string():
+            # As in BIND, \" is a quote in the generated rdata.
+            rhs = rhs.replace('\\"', '"')
 
         for i in range(start, stop + 1, step):
             # +1 because bind is inclusive and python is exclusive
