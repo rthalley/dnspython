@@ -356,7 +356,7 @@ class Node:
         :rtype: str
         """
         if style is None:
-            style = NodeStyle.from_keywords(kw)
+            style = NodeStyle.from_keywords({"relativize": True, **kw})
         return self.to_styled_text(style, name)
 
     def to_styled_text(self, style: NodeStyle, name: dns.name.Name) -> str:

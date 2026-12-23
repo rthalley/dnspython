@@ -488,3 +488,16 @@ def test_unusual_list_changes(monkeypatch):
     assert node.find_rdataset(IN, dns.rdatatype.MX) is mx
     with pytest.raises(ValueError):
         node.rdatasets.remove("junk")  # type: ignore
+
+
+def test_to_text_relativizes_by_default():
+    origin = dns.name.from_text("example.")
+    name = dns.name.from_text("w", None)
+    rdataset = dns.rdataset.from_text("IN", "MX", 60, "10 mx.example.")
+    node = dns.node.Node()
+    node.replace_rdataset(rdataset)
+    expected = "w 60 IN MX 10 mx"
+    assert node.to_text(name, origin=origin) == expected
+    assert rdataset.to_text(name, origin=origin) == expected
+    absolute = "w.example. 60 IN MX 10 mx.example."
+    assert node.to_text(name, origin=origin, relativize=False) == absolute

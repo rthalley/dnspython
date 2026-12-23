@@ -237,6 +237,9 @@ What's New in dnspython
 * ``dns.query.https()`` now accounts for the ``Age`` response header when it
   sets the TTL of a response.  ``dns.asyncquery.https()`` does the same.
 
+* ``dns.node.Node.to_text()`` again relativizes names by default when given an
+  ``origin``, as ``Rdataset.to_text()`` does.
+
 2.9.2
 -----
 
