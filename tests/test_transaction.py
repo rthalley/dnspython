@@ -546,6 +546,28 @@ def test_update_serial(zone):
             txn.update_serial(2**31)
 
 
+@pytest.mark.parametrize("zone_factory", [dns.zone.Zone, dns.versioned.Zone])
+@pytest.mark.parametrize("relativize", [True, False])
+def test_soa_at_either_form_of_origin(zone_factory, relativize):
+    zone = dns.zone.from_text(
+        example_text, relativize=relativize, zone_factory=zone_factory
+    )
+    origin = dns.name.from_text("example.")
+    with zone.writer() as txn:
+        txn.update_serial()
+    assert zone.get_soa().serial == 2
+    with zone.writer() as txn:
+        txn.update_serial(name=origin)
+    assert zone.get_soa().serial == 3
+    assert len(list(zone.iterate_rdatasets("SOA"))) == 1
+    # any other name is still refused
+    rdataset = zone.find_rdataset(origin, "SOA")
+    for name in ("ns1", "ns1.example.", "."):
+        with pytest.raises(ValueError):
+            with zone.writer() as txn:
+                txn.replace(name, rdataset)
+
+
 class ExpectedException(Exception):
     pass
 

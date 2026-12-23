@@ -42,6 +42,10 @@ What's New in dnspython
 * A zone file with an SOA record at a name other than the origin now raises
   ``dns.exception.SyntaxError`` with the filename and line number.
 
+* A transaction now accepts the SOA record at either the relative or the absolute
+  form of the zone's origin, so ``update_serial()`` works on a zone loaded with
+  ``relativize=False``.
+
 * ``dns.serial.Serial`` comparisons with an int operand no longer wrap the
   int modulo ``2**bits`` when it lies outside the serial number space.
   The wrap made e.g. ``Serial(5) == 2**32 + 5`` true even though the two
