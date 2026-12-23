@@ -646,7 +646,7 @@ class Zone(dns.transaction.TransactionManager):
             kw["relativize"] = relativize
             if relativize:
                 assert self.origin is not None
-                kw["origin"] = self.origin
+            kw["origin"] = self.origin
             kw["nl"] = nl
             kw["want_comments"] = want_comments
             kw["want_origin"] = want_origin
