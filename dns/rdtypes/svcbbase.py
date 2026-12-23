@@ -558,6 +558,11 @@ class SVCBBase(dns.rdata.Rdata):
                 if pcls.emptiness() == Emptiness.NEVER:
                     raise ValueError(f"key {k:d} cannot be empty")
         self.params: dns.immutable.Dict = dns.immutable.Dict(params)
+        if self.priority == 0:
+            # Parameters are ignored in AliasMode (RFC 9460 Section 2.4.2), so they
+            # don't have to be self-consistent.  We keep them so that the record can
+            # be round-tripped.
+            return
         # Make sure any parameter listed as mandatory is present in the
         # record.
         mandatory = params.get(ParamKey.MANDATORY)
@@ -600,11 +605,6 @@ class SVCBBase(dns.rdata.Rdata):
     ) -> Self:
         priority = tok.get_uint16()
         target = tok.get_name(origin, relativize, relativize_to)
-        if priority == 0:
-            token = tok.get()
-            if not token.is_eol_or_eof():
-                raise SyntaxError("parameters in AliasMode")
-            tok.unget(token)
         params = {}
         while True:
             token = tok.get()
@@ -651,8 +651,6 @@ class SVCBBase(dns.rdata.Rdata):
     def from_wire_parser(cls: type[Self], rdclass, rdtype, parser, origin=None) -> Self:
         priority = parser.get_uint16()
         target = parser.get_name(origin)
-        if priority == 0 and parser.remaining() != 0:
-            raise dns.exception.FormError("parameters in AliasMode")
         params = {}
         prior_key = -1
         while parser.remaining() > 0:

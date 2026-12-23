@@ -3,9 +3,11 @@
 import io
 import unittest
 
+import dns.message
 import dns.rdata
 import dns.rdtypes.svcbbase
 import dns.rrset
+import dns.zone
 from dns.tokenizer import Tokenizer
 from tests.util import here
 
@@ -436,8 +438,8 @@ class SVCBTestCase(unittest.TestCase):
             # As above, but the mandatory keys don't match
             "\\# 24 0001 00 0000000400010002 00010003026832 000300020101",
             "\\# 24 0001 00 0000000400010004 00010003026832 000300020101",
-            # Alias form shouldn't have parameters.
-            "\\# 08 0000 000300020101",
+            # Alias form with a truncated parameter.
+            "\\# 08 0000 00 0003000201",
             # no-default-alpn requires alpn
             "\\# 07 0001 00 00020000",
         )
@@ -586,13 +588,97 @@ class SVCBTestCase(unittest.TestCase):
         rd = dns.rdata.from_text("in", "svcb", "0 elsewhere.")
         self.assertEqual(rd.target, dns.name.from_text("elsewhere."))
         self.assertEqual(len(rd.params), 0)
-        # provoke 'parameters in AliasMode' from text.
-        with self.assertRaises(dns.exception.SyntaxError):
-            dns.rdata.from_text("in", "svcb", "0 elsewhere. alpn=h2")
-        # provoke 'parameters in AliasMode' from wire too.
-        wire = bytes.fromhex("0000000000000400010003")
-        with self.assertRaises(dns.exception.FormError):
-            dns.rdata.from_wire("in", "svcb", wire, 0, len(wire))
+
+    def test_alias_mode_params(self):
+        # RFC 9460 section 2.4.2: in AliasMode, recipients MUST ignore any
+        # SvcParams that are present.  They are kept so the record round trips.
+        text = '0 elsewhere. alpn="h2" port="8443"'
+        wire = bytes.fromhex(
+            "0000 09656c7365776865726500 0001 0003 026832 0003 0002 20fb"
+        )
+        for rdtype in ("svcb", "https"):
+            rd = dns.rdata.from_text("in", rdtype, text)
+            self.assertEqual(rd.priority, 0)
+            self.assertEqual(rd.target, dns.name.from_text("elsewhere."))
+            self.assertEqual(len(rd.params), 2)
+            self.assertEqual(rd.to_text(), text)
+            self.assertEqual(rd.to_wire(), wire)
+            self.assertEqual(rd.to_digestable(), wire)
+            rd2 = dns.rdata.from_wire("in", rdtype, wire, 0, len(wire))
+            self.assertEqual(rd2, rd)
+            self.assertEqual(rd2.to_text(), text)
+            rd3 = dns.rdata.from_text("in", rdtype, rd.to_generic().to_text())
+            self.assertEqual(rd3, rd)
+
+    def test_alias_mode_params_in_message(self):
+        # The rest of the message must survive such a record.
+        wire = bytes.fromhex(
+            "1234 8580 0001 0002 0000 0000"
+            "076578616d706c6500 0041 0001"
+            "c00c 0041 0001 0000012c 0011 0000 0673657276657200 0001 0003 026832"
+            "c00c 0001 0001 0000012c 0004 c0000201"
+        )
+        response = dns.message.from_wire(wire)
+        self.assertEqual(
+            [rrset.to_text() for rrset in response.answer],
+            [
+                'example. 300 IN HTTPS 0 server. alpn="h2"',
+                "example. 300 IN A 192.0.2.1",
+            ],
+        )
+
+    def test_alias_mode_params_in_zone(self):
+        text = """@ 300 IN SOA ns hostmaster 1 3600 600 86400 300
+@ 300 IN NS ns
+@ 300 IN HTTPS 0 server.example.net. alpn="h2"
+ns 300 IN A 192.0.2.1
+"""
+        zone = dns.zone.from_text(text, origin="example.")
+        self.assertEqual(zone.to_text(), text)
+
+    def test_alias_mode_params_need_not_be_self_consistent(self):
+        # Self-consistency is defined for ServiceMode (RFC 9460 section 2.4.3).
+        for params, wire_params in (
+            ('mandatory="alpn,port"', "0000 0004 0001 0003"),
+            ("no-default-alpn", "0002 0000"),
+        ):
+            rd = dns.rdata.from_text("in", "svcb", f"0 . {params}")
+            self.assertEqual(rd.to_text(), f"0 . {params}")
+            wire = bytes.fromhex("0000 00" + wire_params)
+            self.assertEqual(dns.rdata.from_wire("in", "svcb", wire, 0, len(wire)), rd)
+            with self.assertRaises(dns.exception.SyntaxError):
+                dns.rdata.from_text("in", "svcb", f"1 . {params}")
+            wire = bytes.fromhex("0001 00" + wire_params)
+            with self.assertRaises(dns.exception.FormError):
+                dns.rdata.from_wire("in", "svcb", wire, 0, len(wire))
+            with self.assertRaises(ValueError):
+                rd.replace(priority=1)
+
+    def test_alias_mode_malformed_params(self):
+        # Malformed parameters make any record malformed (RFC 9460 section 2.2).
+        self.check_invalid_inputs(
+            (
+                "0 . alpn=",
+                "0 . alpn= h2",
+                "0 . alpn=h2 alpn=h3",
+                "0 . port=65536",
+                "0 . foo=bar",
+            )
+        )
+        for params in (
+            # truncated key, length, and value
+            "00",
+            "0003 00",
+            "0003 0002 20",
+            # value of the wrong length
+            "0003 0001 20",
+            # duplicate and out of order keys
+            "0003 0002 20fb 0003 0002 20fb",
+            "0003 0002 20fb 0001 0003 026832",
+        ):
+            wire = bytes.fromhex("0000 00" + params)
+            with self.assertRaises(dns.exception.FormError):
+                dns.rdata.from_wire("in", "svcb", wire, 0, len(wire))
 
     def test_immutability(self):
         alpn = dns.rdtypes.svcbbase.ALPNParam.from_value(["h2", "h3"])
