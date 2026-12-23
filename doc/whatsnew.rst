@@ -35,6 +35,9 @@ What's New in dnspython
 * The DNSSEC validator now requires an RSA or DSA DNSKEY to have a key size
   the relevant RFC allows.
 
+* ``to_text()`` accepts the ``separator`` argument again.  It raised
+  ``TypeError``.
+
 * ``dns.name.Name.to_text()`` is faster.  A name with nothing to escape is now
   converted in one step, instead of one label and one byte at a time, so e.g.
   ``www.example.com.`` takes about half the time it did.
