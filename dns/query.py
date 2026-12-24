@@ -75,13 +75,58 @@ if _have_httpx2:
     _CoreNetworkBackend = httpcore2.NetworkBackend
     _CoreSyncStream = httpcore2._backends.sync.SyncStream
 
+    class _ExpiringStream(httpcore2.NetworkStream):
+        """A network stream which also times out when the query expires.
+
+        The timeouts of httpcore2 apply to each network operation, so they do not
+        limit how long a query takes if the server keeps sending a little data.
+        """
+
+        def __init__(self, stream, expiration):
+            super().__init__()
+            self._stream = stream
+            self._expiration = expiration
+
+        def _limit(self, timeout, exception):
+            # The timeout for the next operation.
+            if self._expiration is None:
+                return timeout
+            remaining = self._expiration - time.time()
+            if remaining <= 0:
+                # httpcore2 expects a failed start_tls() to close the stream.
+                self.close()
+                raise exception("The query timed out")
+            return remaining if timeout is None else min(timeout, remaining)
+
+        def read(self, max_bytes, timeout=None):
+            timeout = self._limit(timeout, httpcore2.ReadTimeout)
+            return self._stream.read(max_bytes, timeout)
+
+        def write(self, buffer, timeout=None):
+            timeout = self._limit(timeout, httpcore2.WriteTimeout)
+            self._stream.write(buffer, timeout)
+
+        def close(self):
+            self._stream.close()
+
+        def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+            timeout = self._limit(timeout, httpcore2.ConnectTimeout)
+            stream = self._stream.start_tls(ssl_context, server_hostname, timeout)
+            return _ExpiringStream(stream, self._expiration)
+
+        def get_extra_info(self, info):
+            return self._stream.get_extra_info(info)
+
     class _NetworkBackend(_CoreNetworkBackend):
-        def __init__(self, resolver, local_port, bootstrap_address, family):
+        def __init__(
+            self, resolver, local_port, bootstrap_address, family, expiration=None
+        ):
             super().__init__()
             self._local_port = local_port
             self._resolver = resolver
             self._bootstrap_address = bootstrap_address
             self._family = family
+            self._expiration = expiration
 
         def connect_tcp(
             self, host, port, timeout=None, local_address=None, socket_options=None
@@ -119,7 +164,7 @@ if _have_httpx2:
                         dns.inet.low_level_address_tuple((address, port), af),
                         attempt_expiration,
                     )
-                    return _CoreSyncStream(sock)
+                    return _ExpiringStream(_CoreSyncStream(sock), self._expiration)
                 except Exception:
                     pass
             raise httpcore2.ConnectError
@@ -137,6 +182,7 @@ if _have_httpx2:
             bootstrap_address=None,
             resolver=None,
             family=socket.AF_UNSPEC,
+            expiration=None,
             **kwargs,
         ):
             if resolver is None and bootstrap_address is None:
@@ -146,7 +192,7 @@ if _have_httpx2:
                 resolver = dns.resolver.Resolver()
             super().__init__(*args, **kwargs)
             self._pool._network_backend = _NetworkBackend(  # type: ignore
-                resolver, local_port, bootstrap_address, family
+                resolver, local_port, bootstrap_address, family, expiration
             )
 
 else:
@@ -445,14 +491,21 @@ def _validate_https_url(url: str) -> None:
         raise ValueError(f"{url} is not a valid https URL")
 
 
-def _read_https_content(response: Any, max_size: int = MAX_HTTPS_SIZE) -> bytes:
+def _read_https_content(
+    response: Any, max_size: int = MAX_HTTPS_SIZE, expiration: float | None = None
+) -> bytes:
     """Read the content of a streamed httpx2 response, raising
-    ``dns.exception.TooBig`` if it is longer than *max_size* octets.
+    ``dns.exception.TooBig`` if it is longer than *max_size* octets and
+    ``httpx2.ReadTimeout`` if it is still being sent at the *expiration* time.
     """
     content = bytearray()
     for chunk in response.iter_bytes():
         if len(content) + len(chunk) > max_size:
             raise dns.exception.TooBig
+        if expiration is not None and time.time() >= expiration:
+            raise httpx2.ReadTimeout(  # pyright: ignore
+                "The query timed out", request=response.request
+            )
         content += chunk
     return bytes(content)
 
@@ -513,8 +566,8 @@ def https(
         given, the URL is constructed as
         ``https://<IP-address>:<port>/<path>``.
     :type where: str
-    :param timeout: Seconds to wait before timing out.  ``None`` means wait
-        forever.
+    :param timeout: Seconds to wait for the whole query before timing out.
+        ``None`` means wait forever.
     :type timeout: float or ``None``
     :param port: The port to send the query to.  Default is 443.
     :type port: int
@@ -530,7 +583,8 @@ def https(
         received message.
     :type ignore_trailing: bool
     :param session: If provided, the client session to use to send the
-        queries.
+        queries.  *timeout* then applies to each network operation, and is
+        checked for the whole query only when data of the body arrives.
     :type session: ``httpx2.Client`` or ``None``
     :param path: If *where* is an IP address, *path* is used to construct the
         query URL.
@@ -560,6 +614,7 @@ def https(
         :py:data:`dns.query.MAX_HTTPS_SIZE` octets.
     """
 
+    _, expiration = _compute_times(timeout)
     verify_filename = dns._file_util.as_filename(verify)
     if verify_filename is not None:
         verify = verify_filename
@@ -590,7 +645,11 @@ def https(
         if bootstrap_address is None:
             resolver = _maybe_get_resolver(resolver)
             assert parsed.hostname is not None  # pyright: ignore
-            answers = resolver.resolve_name(parsed.hostname, family)  # pyright: ignore
+            answers = resolver.resolve_name(  # pyright: ignore
+                parsed.hostname,  # pyright: ignore
+                family,
+                lifetime=_remaining(expiration),
+            )
             bootstrap_address = random.choice(list(answers.addresses()))
         if session and not isinstance(session, dns.quic.SyncQuicConnection):
             raise ValueError("session parameter must be a dns.quic.SyncQuicConnection.")
@@ -598,7 +657,7 @@ def https(
             q,
             bootstrap_address,
             url,  # pyright: ignore
-            timeout,
+            _remaining(expiration),
             port,
             source,
             source_port,
@@ -641,6 +700,7 @@ def https(
             bootstrap_address=bootstrap_address,
             resolver=resolver,
             family=family,  # pyright: ignore
+            expiration=expiration,
         )
 
         cm = httpx2.Client(  # pyright: ignore
@@ -679,7 +739,7 @@ def https(
         # We stream the response so that we can stop reading if the server
         # sends more than the maximum DNS message size.
         with stream_cm as response:
-            content = _read_https_content(response)
+            content = _read_https_content(response, expiration=expiration)
 
     # see https://tools.ietf.org/html/rfc8484#section-4.2.1 for info about DoH
     # status codes

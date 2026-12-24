@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The timeout of ``dns.query.https()`` now limits the whole query instead of each
+  network operation, except when a *session* is given.  Over HTTP/3, sync and
+  async, it now includes the lookup of the server's name.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
