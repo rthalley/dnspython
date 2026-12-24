@@ -23,6 +23,7 @@ import base64
 import contextlib
 import functools
 import hashlib
+import math
 import struct
 import time
 from collections.abc import Callable
@@ -37,6 +38,7 @@ import dns.rdataclass
 import dns.rdataset
 import dns.rdatatype
 import dns.rrset
+import dns.serial
 import dns.transaction
 import dns.zone
 from dns.dnssectypes import Algorithm, DSDigest, NSEC3Hash
@@ -296,6 +298,10 @@ def _find_candidate_keys(
         and key_id(rd) == rrsig.key_tag
         and (rd.flags & Flag.ZONE) == Flag.ZONE  # RFC 4034 2.1.1
         and rd.protocol == 3  # RFC 4034 2.1.2
+        # A revoked key may only validate the DNSKEY RRset (RFC 5011 2.1)
+        and (
+            (rd.flags & Flag.REVOKE) == 0 or rrsig.type_covered == dns.rdatatype.DNSKEY
+        )
     ]
 
 
@@ -354,15 +360,29 @@ def _validate_rrsig(
     if policy is None:
         policy = default_policy
 
+    # RFC 4035 section 5.3.1: the RRSIG must cover the RRset's type and class.
+    _, rdataset = _get_rrname_rdataset(rrset)
+    if rrsig.type_covered != rdataset.rdtype or rrsig.rdclass != rdataset.rdclass:
+        raise ValidationFailure("RRSIG does not cover the RRset")
+
     candidate_keys = _find_candidate_keys(keys, rrsig)
     if candidate_keys is None:
         raise ValidationFailure("unknown key")
 
     if now is None:
         now = time.time()
-    if rrsig.expiration < now:
+    try:
+        now_seconds = math.floor(now)
+    except (OverflowError, ValueError) as exc:
+        raise ValidationFailure("invalid validation time") from exc
+
+    # RFC 4034 section 3.1.5: compare RRSIG times as 32-bit serial numbers.
+    current = dns.serial.Serial(now_seconds)
+    expiration = dns.serial.Serial(rrsig.expiration)
+    # The exact expiration instant is inclusive, even when now is fractional.
+    if not (current <= expiration) or (current == expiration and now > now_seconds):
         raise ValidationFailure("expired")
-    if rrsig.inception > now:
+    if not (dns.serial.Serial(rrsig.inception) <= current):
         raise ValidationFailure("not yet valid")
 
     data = _make_rrsig_signature_data(rrset, rrsig, origin)
@@ -558,7 +578,7 @@ def _sign(
 
     signature = signing_key.sign(data, verify, deterministic)
 
-    return cast(RRSIG, rrsig_template.replace(signature=signature))
+    return rrsig_template.replace(signature=signature)
 
 
 def _make_rrsig_signature_data(
@@ -605,6 +625,11 @@ def _make_rrsig_signature_data(
             raise ValidationFailure("relative RR name without an origin specified")
         rrname = rrname.derelativize(origin)
 
+    # RFC 4035 section 5.3.1: the RRSIG's Signer's Name MUST be the name of
+    # the zone that contains the RRset.
+    if not rrname.is_subdomain(signer):
+        raise ValidationFailure("owner name is not a subdomain of signer")
+
     name_len = len(rrname)
     if rrname.is_wild() and rrsig.labels != name_len - 2:
         raise ValidationFailure("wild owner name has wrong label length")
@@ -613,6 +638,8 @@ def _make_rrsig_signature_data(
     elif rrsig.labels < name_len - 1:
         suffix = rrname.split(rrsig.labels + 1)[1]
         rrname = dns.name.from_text("*", suffix)
+        if not rrname.is_subdomain(signer):
+            raise ValidationFailure("wildcard owner name is not a subdomain of signer")
     rrnamebuf = rrname.to_digestable()
     rrfixed = struct.pack("!HHI", rdataset.rdtype, rdataset.rdclass, rrsig.original_ttl)
     rdatas = [rdata.to_digestable(origin) for rdata in rdataset]
@@ -715,10 +742,6 @@ def nsec3_hash(
     :rtype: str
     """
 
-    b32_conversion = str.maketrans(
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", "0123456789ABCDEFGHIJKLMNOPQRSTUV"
-    )
-
     try:
         if isinstance(algorithm, str):
             algorithm = NSEC3Hash[algorithm.upper()]
@@ -747,10 +770,7 @@ def nsec3_hash(
     for _ in range(iterations):
         digest = hashlib.sha1(digest + salt_encoded).digest()
 
-    output = base64.b32encode(digest).decode("utf-8")
-    output = output.translate(b32_conversion)
-
-    return output
+    return base64.b32hexencode(digest).decode("utf-8")
 
 
 def make_ds_rdataset(
@@ -884,7 +904,7 @@ def dnskey_rdataset_to_cdnskey_rdataset(
         res.append(
             CDNSKEY(
                 rdclass=rdataset.rdclass,
-                rdtype=rdataset.rdtype,
+                rdtype=dns.rdatatype.CDNSKEY,
                 flags=rdata.flags,
                 protocol=rdata.protocol,
                 algorithm=rdata.algorithm,
@@ -934,6 +954,17 @@ def default_rrset_signer(
             deterministic=deterministic,
         )
         txn.add(rrset.name, rrset.ttl, rrsig)
+
+
+def _apex_name(zone: dns.zone.Zone) -> dns.name.Name:
+    """The zone's origin, with the relativity of the names in the zone.
+
+    Rdata added to a relativized zone has to be relativized too, and the names
+    a transaction iterates are relative, so comparisons against the apex need
+    the same relativity.
+    """
+    assert zone.origin is not None  # the callers check this
+    return zone.origin.choose_relativity(zone.origin, zone.relativize)
 
 
 def sign_zone(
@@ -1031,7 +1062,7 @@ def sign_zone(
         else:
             _rrset_signer = rrset_signer or functools.partial(
                 default_rrset_signer,
-                signer=zone.origin,
+                signer=_apex_name(zone),
                 ksks=ksks,
                 zsks=zsks,
                 inception=inception,
@@ -1064,10 +1095,13 @@ def _sign_zone_nsec(
             [dns.rdatatype.RdataType.RRSIG, dns.rdatatype.RdataType.NSEC]
         )
         node = txn.get_node(name)
-        if node and next_secure:
-            types = (
-                set([rdataset.rdtype for rdataset in node.rdatasets]) | mandatory_types
-            )
+        # "is not None" because the empty name is False: its length is 0.
+        if node and next_secure is not None:
+            types = set([rdataset.rdtype for rdataset in node.rdatasets])
+            if dns.rdatatype.NS in types and name != apex:
+                # RFC 4035 section 2.3: glue at a delegation is not listed.
+                types &= {dns.rdatatype.NS, dns.rdatatype.DS}
+            types |= mandatory_types
             windows = Bitmap.from_rdtypes(list(types))
             rrset = dns.rrset.from_rdata(
                 name,
@@ -1083,7 +1117,13 @@ def _sign_zone_nsec(
             if rrset_signer:
                 rrset_signer(txn, rrset)
 
-    rrsig_ttl = zone.get_soa(txn).minimum
+    # RFC 9077 section 3: the NSEC TTL is the lesser of the SOA MINIMUM field
+    # and the TTL of the SOA itself.
+    soa = zone.get_soa(txn)
+    soa_rdataset = txn.get(zone.origin, dns.rdatatype.SOA)
+    assert soa_rdataset is not None  # get_soa() raised NoSOA otherwise
+    rrsig_ttl = min(soa.minimum, soa_rdataset.ttl)
+    apex = _apex_name(zone)
     delegation = None
     last_secure = None
 
@@ -1091,7 +1131,7 @@ def _sign_zone_nsec(
         if delegation and name.is_subdomain(delegation):
             # names below delegations are not secure
             continue
-        elif txn.get(name, dns.rdatatype.NS) and name != zone.origin:
+        elif txn.get(name, dns.rdatatype.NS) and name != apex:
             # inside delegation
             delegation = name
         else:
@@ -1117,10 +1157,8 @@ def _sign_zone_nsec(
             _txn_add_nsec(txn, last_secure, name, zone.rdclass, rrsig_ttl, rrset_signer)
         last_secure = name
 
-    if last_secure:
-        _txn_add_nsec(
-            txn, last_secure, zone.origin, zone.rdclass, rrsig_ttl, rrset_signer
-        )
+    if last_secure is not None:
+        _txn_add_nsec(txn, last_secure, apex, zone.rdclass, rrsig_ttl, rrset_signer)
 
 
 def _need_pyca(*args, **kwargs):
@@ -1136,7 +1174,7 @@ if dns._features.have("dnssec"):
         ed448,  # pylint: disable=W0611
         ed25519,
         mldsa,  # pylint: disable=W0611
-        rsa,  # pylint: disable=W0611
+        rsa,  # pylint: disable=W0611  # pylint: disable=W0611
     )
 
     from dns.dnssecalgs import (  # pylint: disable=C0412
