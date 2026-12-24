@@ -84,6 +84,11 @@ What's New in dnspython
   ``dns.asyncresolver.Resolver.resolve()`` no longer sleep past the lifetime
   between passes over the nameservers.
 
+* ``dns.resolver.Resolver.resolve_name()`` and
+  ``dns.asyncresolver.Resolver.resolve_name()`` no longer limit the lookup of
+  each address family to the timeout for a single nameserver, so they can now
+  try the next nameserver when one does not respond.
+
 * ``dns.zone.Zone.to_file()`` and ``dns.zone.Zone.to_text()`` now end every
   line with *nl*.
 

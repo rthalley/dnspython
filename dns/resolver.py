@@ -1062,7 +1062,7 @@ class BaseResolver:
         except AttributeError:
             raise NotImplementedError
 
-    def _compute_timeout(
+    def _compute_remaining_lifetime(
         self,
         start: float,
         lifetime: float | None = None,
@@ -1084,7 +1084,17 @@ class BaseResolver:
                 duration = 0
         if duration >= lifetime:
             raise LifetimeTimeout(timeout=duration, errors=errors)
-        return min(lifetime - duration, self.timeout)
+        return lifetime - duration
+
+    def _compute_timeout(
+        self,
+        start: float,
+        lifetime: float | None = None,
+        errors: list[ErrorTuple] | None = None,
+    ) -> float:
+        # The timeout for one query to one nameserver.
+        remaining = self._compute_remaining_lifetime(start, lifetime, errors)
+        return min(remaining, self.timeout)
 
     def _compute_backoff(
         self,
@@ -1451,7 +1461,7 @@ class Resolver(BaseResolver):
             name,
             dns.rdatatype.AAAA,
             raise_on_no_answer=False,
-            lifetime=self._compute_timeout(start, lifetime),
+            lifetime=self._compute_remaining_lifetime(start, lifetime),
             **modified_kwargs,
         )
         # Note that setting name ensures we query the same name
@@ -1464,7 +1474,7 @@ class Resolver(BaseResolver):
             name,
             dns.rdatatype.A,
             raise_on_no_answer=False,
-            lifetime=self._compute_timeout(start, lifetime),
+            lifetime=self._compute_remaining_lifetime(start, lifetime),
             **modified_kwargs,
         )
         answers = HostAnswers.make(v6=v6, v4=v4, add_empty=not raise_on_no_answer)
