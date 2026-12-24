@@ -1483,3 +1483,74 @@ def testAsyncResolverBackoffStaysWithinLifetime(monkeypatch):
             asyncio.run(run())
     assert len(wakeups) >= 3
     assert max(wakeups) <= 1.0 + 1e-9
+
+
+class UnresponsiveNameserver(FastServfailNameserver):
+    # Uses up the whole timeout on a FakeTime clock.
+    def query(self, request, timeout, *args, **kwargs):
+        self.clock.sleep(timeout)
+        raise dns.exception.Timeout(timeout=timeout)
+
+    async def async_query(self, request, timeout, *args, **kwargs):
+        return self.query(request, timeout)
+
+
+class AddressNameserver(FastServfailNameserver):
+    # Answers A and AAAA queries.
+    def query(self, request, *args, **kwargs):
+        question = request.question[0]
+        address = {
+            dns.rdatatype.A: "192.0.2.53",
+            dns.rdatatype.AAAA: "2001:db8::53",
+        }[question.rdtype]
+        response = dns.message.make_response(request)
+        rrset = response.find_rrset(
+            response.answer,
+            question.name,
+            question.rdclass,
+            question.rdtype,
+            create=True,
+        )
+        rrset.add(dns.rdata.from_text(question.rdclass, question.rdtype, address), 300)
+        return response
+
+    async def async_query(self, request, *args, **kwargs):
+        return self.query(request)
+
+
+# With a timeout of 2 seconds and a lifetime of 5, each of the two lookups
+# resolve_name() makes has time to give up on the first nameserver and ask the
+# second one.
+
+
+def testResolveNameTriesNextNameserver():
+    clock = FakeTime(now=0.0)
+    with clock:
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = [UnresponsiveNameserver(clock), AddressNameserver(clock)]
+        answers = res.resolve_name("www.dnspython.org.")
+    assert list(answers.addresses()) == ["2001:db8::53", "192.0.2.53"]
+
+
+def testAsyncResolveNameTriesNextNameserver():
+    clock = FakeTime(now=0.0)
+    res = dns.asyncresolver.Resolver(configure=False)
+    res.nameservers = [UnresponsiveNameserver(clock), AddressNameserver(clock)]
+
+    async def run():
+        return await res.resolve_name("www.dnspython.org.")
+
+    with clock:
+        answers = asyncio.run(run())
+    assert list(answers.addresses()) == ["2001:db8::53", "192.0.2.53"]
+
+
+def testResolveNameStaysWithinLifetime(monkeypatch):
+    clock = FakeTime(now=0.0)
+    monkeypatch.setattr(time, "sleep", clock.sleep)
+    with clock:
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = [UnresponsiveNameserver(clock)]
+        with pytest.raises(dns.resolver.LifetimeTimeout):
+            res.resolve_name("www.dnspython.org.", lifetime=3.0)
+    assert clock.now == pytest.approx(3.0)
