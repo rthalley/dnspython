@@ -16,6 +16,7 @@
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 import asyncio
+import ctypes
 import pathlib
 import selectors
 import socket
@@ -30,6 +31,7 @@ import pytest
 import dns.asyncbackend
 import dns.asyncresolver
 import dns.e164
+import dns.inet
 import dns.message
 import dns.name
 import dns.nameserver
@@ -1087,6 +1089,87 @@ class ResolverMiscTestCase(unittest.TestCase):
             self.assertEqual(
                 dns.win32util._config_method, dns.win32util.ConfigMethod.Win32
             )
+
+        def test_win32_getter(self):
+            # A fake GetAdaptersAddresses(), with the fields win32util reads.
+            class SockAddr(ctypes.Structure):
+                _fields_ = [
+                    ("family", ctypes.c_ushort),
+                    ("data", ctypes.c_ubyte * 26),
+                ]
+
+            class Server(ctypes.Structure):
+                _fields_ = [
+                    ("Length", ctypes.c_uint32),
+                    ("Reserved", ctypes.c_uint32),
+                    ("Next", ctypes.c_void_p),
+                    ("lpSockaddr", ctypes.c_void_p),
+                    ("iSockaddrLength", ctypes.c_int),
+                ]
+
+            class Adapter(ctypes.Structure):
+                _fields_ = [
+                    ("Length", ctypes.c_uint32),
+                    ("IfIndex", ctypes.c_uint32),
+                    ("Next", ctypes.c_void_p),
+                    ("AdapterName", ctypes.c_void_p),
+                    ("FirstUnicastAddress", ctypes.c_void_p),
+                    ("FirstAnycastAddress", ctypes.c_void_p),
+                    ("FirstMulticastAddress", ctypes.c_void_p),
+                    ("FirstDnsServerAddress", ctypes.c_void_p),
+                    ("DnsSuffix", ctypes.c_wchar_p),
+                    ("Description", ctypes.c_wchar_p),
+                    ("FriendlyName", ctypes.c_wchar_p),
+                    ("PhysicalAddress", ctypes.c_ubyte * 8),
+                    ("PhysicalAddressLength", ctypes.c_uint32),
+                    ("Flags", ctypes.c_uint32),
+                    ("Mtu", ctypes.c_uint32),
+                    ("IfType", ctypes.c_uint32),
+                    ("OperStatus", ctypes.c_uint),
+                ]
+
+            addresses = [
+                "fec0:0:0:ffff::1",
+                "fec0:0:0:ffff::2",
+                "fec0:0:0:ffff::3",
+                "2001:db8::53",
+                "192.0.2.53",
+            ]
+            keep = []
+            next_server = None
+            for address in reversed(addresses):
+                af = dns.inet.af_for_address(address)
+                packed = dns.inet.inet_pton(af, address)
+                sockaddr = SockAddr(af)
+                offset = 6 if af == socket.AF_INET6 else 2
+                sockaddr.data[offset : offset + len(packed)] = packed
+                server = Server(Next=next_server, lpSockaddr=ctypes.addressof(sockaddr))
+                next_server = ctypes.addressof(server)
+                keep.extend([sockaddr, server])
+            adapter = Adapter(
+                FirstDnsServerAddress=next_server,
+                DnsSuffix=".example",
+                IfType=6,  # Ethernet
+                OperStatus=1,  # up
+            )
+
+            def get_adapters_addresses(family, flags, reserved, buffer, size):
+                ctypes.memmove(buffer, ctypes.byref(adapter), ctypes.sizeof(adapter))
+                return 0
+
+            saved = dns.win32util._config_method
+            dns.win32util.set_config_method(dns.win32util.ConfigMethod.Win32)
+            try:
+                with patch.object(ctypes, "WinDLL") as windll:
+                    windll.return_value.GetAdaptersAddresses = get_adapters_addresses
+                    info = dns.win32util.get_dns_info()
+            finally:
+                dns.win32util.set_config_method(saved)
+            self.assertEqual(
+                info.nameservers,
+                ["2001:0db8:0000:0000:0000:0000:0000:0053", "192.0.2.53"],
+            )
+            self.assertEqual(info.domain, dns.name.from_text("example"))
 
 
 class ResolverNameserverValidTypeTestCase(unittest.TestCase):
