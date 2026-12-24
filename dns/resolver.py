@@ -719,7 +719,7 @@ class _Resolution:
 
             # Build the request
             request = dns.message.make_query(self.qname, self.rdtype, self.rdclass)
-            if self.resolver.keyname is not None:
+            if self.resolver.keyring is not None:
                 request.use_tsig(
                     self.resolver.keyring,
                     self.resolver.keyname,

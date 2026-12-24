@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.resolver.Resolver.use_tsig()`` without a *keyname* now signs queries
+  with the first key in the keyring, or the ``dns.tsig.Key`` given, as
+  documented.  Queries were sent unsigned.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
