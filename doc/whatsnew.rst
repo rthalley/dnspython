@@ -56,6 +56,9 @@ What's New in dnspython
   the service when the port has no service name, as the system's
   ``getnameinfo()`` does, rather than raising ``OSError``.
 
+* The same ``getnameinfo()`` no longer appends ``%0`` to an IPv6 address whose
+  scope id is zero.
+
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
   ``https`` scheme.
