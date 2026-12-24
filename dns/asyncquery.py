@@ -574,6 +574,7 @@ async def https(
     parameters, exceptions, and return type of this method.
     """
 
+    _, expiration = _compute_times(timeout)
     verify_filename = dns._file_util.as_filename(verify)
     if verify_filename is not None:
         verify = verify_filename
@@ -608,7 +609,9 @@ async def https(
             resolver = _maybe_get_resolver(resolver)
             assert parsed.hostname is not None  # pyright: ignore
             answers = await resolver.resolve_name(  # pyright: ignore
-                parsed.hostname, family  # pyright: ignore
+                parsed.hostname,  # pyright: ignore
+                family,
+                lifetime=_remaining(expiration),
             )
             bootstrap_address = random.choice(list(answers.addresses()))
         if client and not isinstance(
@@ -620,7 +623,7 @@ async def https(
             q,
             bootstrap_address,
             url,
-            timeout,
+            _remaining(expiration),
             port,
             source,
             source_port,
