@@ -672,6 +672,25 @@ www.example. IN A
             ],
         )
 
+    def testSearchListsNoDuplicates(self):
+        def names(*texts):
+            return [dns.name.from_text(x) for x in texts]
+
+        www = dns.name.from_text("www", None)
+        ab = dns.name.from_text("a.b", None)
+        res = dns.resolver.Resolver(configure=False)
+        # systemd-resolved writes "search ." if there are no search domains.
+        res.read_resolv_conf(StringIO("nameserver 127.0.0.53\nsearch .\n"))
+        self.assertEqual(res._get_qnames_to_try(www, True), names("www"))
+        self.assertEqual(res._get_qnames_to_try(ab, True), names("a.b"))
+        # The root keeps its place in the search list.
+        res.search = names(".", "example")
+        self.assertEqual(res._get_qnames_to_try(www, True), names("www", "www.example"))
+        self.assertEqual(res._get_qnames_to_try(ab, True), names("a.b", "a.b.example"))
+        # A repeated search domain is only tried once.
+        res.search = names("example", "Example")
+        self.assertEqual(res._get_qnames_to_try(www, True), names("www.example", "www"))
+
     def testSearchListsAbsolute(self):
         res = dns.resolver.Resolver(configure=False)
         qname = dns.name.from_text("absolute")

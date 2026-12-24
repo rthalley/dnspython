@@ -1139,7 +1139,9 @@ class BaseResolver:
                     qnames_to_try.append(abs_qname)
             else:
                 qnames_to_try.append(abs_qname)
-        return qnames_to_try
+        # The search list may contain the root or repeat a domain, but there is
+        # no point in trying a name more than once.
+        return list(dict.fromkeys(qnames_to_try))
 
     def use_tsig(
         self,
