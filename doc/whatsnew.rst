@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.nameserver.DoTNameserver`` and ``dns.nameserver.DoQNameserver`` now
+  use the *source* and *source_port* of a query, e.g. from
+  ``dns.resolver.Resolver.resolve()``, instead of ignoring them.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
