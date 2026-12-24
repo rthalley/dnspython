@@ -670,7 +670,15 @@ class Tokenizer:
             raise dns.exception.SyntaxError("expecting an identifier")
         if not dns._text_util.is_ascii_digits(token.value, base):
             raise dns.exception.SyntaxError("expecting an integer")
-        return int(token.value, base)
+        # int() refuses strings with more than 4300 digits, counting
+        # leading zeros, and raises ValueError.  Leading zeros do not
+        # change the value, so strip them; a token that is still too
+        # long is a syntax error, not a bare ValueError.
+        digits = token.value.lstrip("0") or "0"
+        try:
+            return int(digits, base)
+        except ValueError:
+            raise dns.exception.SyntaxError("expecting an integer") from None
 
     def as_uint8(self, token: Token) -> int:
         """Try to interpret the token as an unsigned 8-bit integer.
@@ -682,6 +690,10 @@ class Tokenizer:
 
         value = self.as_int(token=token)
         if value < 0 or value > 255:
+            if value.bit_length() > 64:
+                raise dns.exception.SyntaxError(
+                    "value is not an unsigned 8-bit integer"
+                )
             raise dns.exception.SyntaxError(f"{value} is not an unsigned 8-bit integer")
         return value
 
@@ -695,6 +707,10 @@ class Tokenizer:
 
         value = self.as_int(token=token, base=base)
         if value < 0 or value > 65535:
+            if value.bit_length() > 64:
+                raise dns.exception.SyntaxError(
+                    "value is not an unsigned 16-bit integer"
+                )
             if base == 8:
                 raise dns.exception.SyntaxError(
                     f"{value:o} is not an octal unsigned 16-bit integer"
@@ -715,6 +731,10 @@ class Tokenizer:
 
         value = self.as_int(token=token, base=base)
         if value < 0 or value > 4294967295:
+            if value.bit_length() > 64:
+                raise dns.exception.SyntaxError(
+                    "value is not an unsigned 32-bit integer"
+                )
             raise dns.exception.SyntaxError(
                 f"{value} is not an unsigned 32-bit integer"
             )
@@ -730,6 +750,10 @@ class Tokenizer:
 
         value = self.as_int(token=token, base=base)
         if value < 0 or value > 281474976710655:
+            if value.bit_length() > 64:
+                raise dns.exception.SyntaxError(
+                    "value is not an unsigned 48-bit integer"
+                )
             raise dns.exception.SyntaxError(
                 f"{value} is not an unsigned 48-bit integer"
             )

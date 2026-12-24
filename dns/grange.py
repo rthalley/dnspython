@@ -24,7 +24,15 @@ import dns.exception
 def _number(text: str) -> int:
     if not text:
         raise dns.exception.SyntaxError("missing number in range")
-    return int(text)
+    # int() refuses strings with more than 4300 digits, counting
+    # leading zeros, and raises ValueError.  Leading zeros do not
+    # change the value, so strip them; a number that is still too
+    # long is a syntax error, not a bare ValueError.
+    digits = text.lstrip("0") or "0"
+    try:
+        return int(digits)
+    except ValueError:
+        raise dns.exception.SyntaxError("number too large in range") from None
 
 
 def from_text(text: str) -> tuple[int, int, int]:

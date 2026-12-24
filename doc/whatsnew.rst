@@ -6,6 +6,11 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Integer, TTL, and ``$GENERATE`` range text parsing no longer leaks a
+  bare ``ValueError`` for tokens with more than 4300 digits.  Valid
+  values with many leading zeros now parse, and out-of-range values raise
+  ``dns.exception.SyntaxError`` (or ``dns.ttl.BadTTL``) as documented.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 

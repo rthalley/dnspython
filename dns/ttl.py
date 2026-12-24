@@ -44,7 +44,14 @@ def from_text(text: str) -> int:
     """
 
     if dns._text_util.is_ascii_digits(text):
-        total = int(text)
+        # int() refuses strings with more than 4300 digits, counting
+        # leading zeros, and raises ValueError.  Strip leading zeros
+        # (they do not change the value) and reject anything with more
+        # digits than MAX_TTL as a BadTTL instead.
+        digits = text.lstrip("0") or "0"
+        if len(digits) > 10:
+            raise BadTTL("TTL should be between 0 and 2**32 - 1 (inclusive)")
+        total = int(digits)
     elif len(text) == 0:
         raise BadTTL
     else:
@@ -56,6 +63,13 @@ def from_text(text: str) -> int:
                 current *= 10
                 current += int(c)
                 need_digit = False
+                # Every unit multiplier is at least 1 and total only
+                # grows, so this can never come back into range; fail
+                # now instead of building an arbitrarily large int.
+                if current > MAX_TTL:
+                    raise BadTTL(
+                        "TTL should be between 0 and 2**32 - 1 (inclusive)"
+                    )
             else:
                 if need_digit:
                     raise BadTTL
@@ -74,6 +88,10 @@ def from_text(text: str) -> int:
                     raise BadTTL(f"unknown unit '{c}'")
                 current = 0
                 need_digit = True
+                if total > MAX_TTL:
+                    raise BadTTL(
+                        "TTL should be between 0 and 2**32 - 1 (inclusive)"
+                    )
         if not need_digit:
             raise BadTTL("trailing integer")
     if total < 0 or total > MAX_TTL:
