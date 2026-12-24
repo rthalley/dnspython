@@ -294,8 +294,7 @@ class Answer:
                 return self.rrset.rdclass
             elif attr == "rdtype":
                 return self.rrset.rdtype
-        else:
-            raise AttributeError(attr)
+        raise AttributeError(attr)
 
     def __len__(self) -> int:
         return self.rrset is not None and len(self.rrset) or 0

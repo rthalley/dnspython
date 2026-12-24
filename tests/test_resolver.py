@@ -1070,6 +1070,27 @@ class ResolverMiscTestCase(unittest.TestCase):
         # not raising is the test
         res._compute_timeout(now + 0.5)
 
+    def test_answer_attributes(self):
+        qname = dns.name.from_text("www.example.")
+        query = dns.message.make_query(qname, "A")
+        response = dns.message.make_response(query)
+        no_answer = dns.resolver.Answer(
+            qname, dns.rdatatype.A, dns.rdataclass.IN, response
+        )
+        self.assertIsNone(no_answer.rrset)
+        rrset = response.find_rrset(
+            response.answer, qname, dns.rdataclass.IN, dns.rdatatype.A, create=True
+        )
+        rrset.add(dns.rdata.from_text("IN", "A", "192.0.2.1"), 300)
+        answer = dns.resolver.Answer(
+            qname, dns.rdatatype.A, dns.rdataclass.IN, response
+        )
+        self.assertEqual(answer.name, qname)
+        self.assertEqual(answer.ttl, 300)
+        self.assertEqual(answer.covers, dns.rdatatype.NONE)
+        for a in (no_answer, answer):
+            self.assertFalse(hasattr(a, "address"))
+
     if sys.platform == "win32":
 
         def test_configure_win32_domain(self):
