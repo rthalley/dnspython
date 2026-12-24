@@ -1935,7 +1935,7 @@ def _getnameinfo(sockaddr, flags=0):
         scope = sockaddr[3]
         family = socket.AF_INET6
     else:
-        scope = None
+        scope = 0
         family = socket.AF_INET
     tuples = _getaddrinfo(host, port, family, socket.SOCK_STREAM, socket.SOL_TCP, 0)
     if len(tuples) > 1:
@@ -1958,11 +1958,11 @@ def _getnameinfo(sockaddr, flags=0):
             if flags & socket.NI_NAMEREQD:
                 raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
             hostname = addr
-            if scope is not None:
+            if scope:
                 hostname += "%" + str(scope)
     else:
         hostname = addr
-        if scope is not None:
+        if scope:
             hostname += "%" + str(scope)
     if flags & socket.NI_NUMERICSERV:
         service = str(port)

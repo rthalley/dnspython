@@ -212,6 +212,11 @@ class FakeResolver:
         raise dns.exception.Timeout
 
 
+class FakeNXDOMAINResolver:
+    def resolve(self, *args, **kwargs):
+        raise dns.resolver.NXDOMAIN
+
+
 class OverrideSystemResolverUsingFakeResolverTestCase(unittest.TestCase):
     def setUp(self):
         self.res = FakeResolver()
@@ -250,6 +255,21 @@ class OverrideSystemResolverUsingFakeResolverTestCase(unittest.TestCase):
                 ("192.0.2.1", 61000), socket.NI_NUMERICHOST | socket.NI_DGRAM
             )
             self.assertEqual(info, ("192.0.2.1", "61000"))
+
+    def test_getnameinfo_scope_id(self):
+        # A scope id of zero means the address has no scope.
+        numeric = socket.NI_NUMERICHOST | socket.NI_NUMERICSERV
+        info = socket.getnameinfo(("2001:db8::1", 53, 0, 0), numeric)
+        self.assertEqual(info, ("2001:db8::1", "53"))
+        info = socket.getnameinfo(("fe80::1", 53, 0, 7), numeric)
+        self.assertEqual(info, ("fe80::1%7", "53"))
+
+    def test_getnameinfo_scope_id_without_ptr(self):
+        dns.resolver.override_system_resolver(FakeNXDOMAINResolver())
+        info = socket.getnameinfo(("2001:db8::1", 53, 0, 0), socket.NI_NUMERICSERV)
+        self.assertEqual(info, ("2001:db8::1", "53"))
+        info = socket.getnameinfo(("fe80::1", 53, 0, 7), socket.NI_NUMERICSERV)
+        self.assertEqual(info, ("fe80::1%7", "53"))
 
 
 @unittest.skipIf(not tests.util.is_internet_reachable(), "Internet not reachable")
