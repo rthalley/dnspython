@@ -6,6 +6,11 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.message.from_wire()`` no longer raises ``dns.message.BadEDNS`` when
+  parsing an EDNS message with ``origin=dns.name.root`` (e.g. a relativized
+  zone transfer of the root zone), and keeps the OPT RRset's owner name as
+  ``dns.name.root``.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
