@@ -162,3 +162,16 @@ for the RFC to `doc/rfc.rst`.
 Entries in `doc/whatsnew.rst` should be concise, telling the user at a high level
 what changed or is new.  Leave nonessential details to either comments in the
 source or in the commit message.
+
+# Pull Requests
+
+When considering whether to submit a pull request, first consider backwards
+compatibility.  Dnspython tries hard to maintain backwards compatibility, so
+breaking changes that fix mistakes that are not also security issues will be
+rejected by the maintainers.
+
+Please also consider how relevant the fault is.  Finding faults in software is
+easy for AI, but fixes still need to be reviewed by humans with limited time
+for the task.  Bugs without security implications should take in to account
+how likely the problem is to occur in normal usage, and the consequences if it
+does occur.
