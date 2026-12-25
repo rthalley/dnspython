@@ -20,6 +20,7 @@ from typing import Any, cast
 
 import dns.edns
 import dns.exception
+import dns.flags
 import dns.message
 import dns.name
 import dns.rcode
@@ -153,6 +154,12 @@ class Inbound:
             # the origin.
             #
             self._check_tsig(message)
+            if self.is_udp and message.flags & dns.flags.TC:
+                #
+                # RFC 2181 section 9 says to ignore a response with TC set and
+                # query again, so it doesn't matter what the answer has.
+                #
+                raise UseTCP
             if not message.answer or message.answer[0].name != self.origin:
                 raise dns.exception.FormError("No answer or RRset not for zone origin")
             rrset = message.answer[0]

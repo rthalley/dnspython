@@ -206,6 +206,32 @@ example. IN IXFR
 @ 3600 IN SOA foo bar 5 2 3 4 5
 """
 
+# Responses with TC set, which are to be ignored whatever is in the answer section.
+tc_empty_ixfr = """id 1
+opcode QUERY
+rcode NOERROR
+flags QR AA TC
+;QUESTION
+example. IN IXFR
+"""
+
+tc_partial_ixfr = """id 1
+opcode QUERY
+rcode NOERROR
+flags QR AA TC
+;QUESTION
+example. IN IXFR
+;ANSWER
+@ 3600 IN SOA foo bar 5 2 3 4 5
+@ 3600 IN SOA foo bar 1 2 3 4 5
+"""
+
+retry_tcp_responses = pytest.mark.parametrize(
+    "response",
+    [retry_tcp_ixfr, tc_empty_ixfr, tc_partial_ixfr],
+    ids=["soa-only", "tc-empty", "tc-partial"],
+)
+
 bad_empty_ixfr = """id 1
 opcode QUERY
 rcode NOERROR
@@ -449,9 +475,10 @@ def test_good_empty_ixfr():
     assert z == ez
 
 
-def test_retry_tcp_ixfr():
+@retry_tcp_responses
+def test_retry_tcp_ixfr(response):
     z = dns.zone.from_text(ixfr_expected, "example.", zone_factory=dns.versioned.Zone)
-    m = dns.message.from_text(retry_tcp_ixfr, origin=z.origin, one_rr_per_rrset=True)
+    m = dns.message.from_text(response, origin=z.origin, one_rr_per_rrset=True)
     with dns.xfr.Inbound(z, dns.rdatatype.IXFR, serial=1, is_udp=True) as xfr:
         with pytest.raises(dns.xfr.UseTCP):
             xfr.process_message(m)
@@ -856,8 +883,9 @@ def test_async_inbound_xfr_tcp_send_timeout_is_relative():
 
 
 class UDPXFRNanoNameserver(Server):
-    def __init__(self):
+    def __init__(self, response):
         super().__init__(origin=dns.name.from_text("example"))
+        self.response = response
         self.did_truncation = False
 
     def handle(self, request):
@@ -866,7 +894,7 @@ class UDPXFRNanoNameserver(Server):
                 if self.did_truncation:
                     text = ixfr
                 else:
-                    text = retry_tcp_ixfr
+                    text = self.response
                     self.did_truncation = True
             else:
                 text = axfr
@@ -878,8 +906,9 @@ class UDPXFRNanoNameserver(Server):
 
 
 @pytest.mark.skipif(not _nanonameserver_available, reason="requires nanonameserver")
-def test_sync_retry_tcp_inbound_xfr():
-    with UDPXFRNanoNameserver() as ns:
+@retry_tcp_responses
+def test_sync_retry_tcp_inbound_xfr(response):
+    with UDPXFRNanoNameserver(response) as ns:
         zone = dns.versioned.Zone("example")
         dns.query.inbound_xfr(
             ns.tcp_address[0],
@@ -897,8 +926,8 @@ def test_sync_retry_tcp_inbound_xfr():
         assert zone == expected
 
 
-async def udp_async_inbound_xfr():
-    with UDPXFRNanoNameserver() as ns:
+async def udp_async_inbound_xfr(response):
+    with UDPXFRNanoNameserver(response) as ns:
         zone = dns.versioned.Zone("example")
         await dns.asyncquery.inbound_xfr(
             ns.tcp_address[0],
@@ -917,11 +946,12 @@ async def udp_async_inbound_xfr():
 
 
 @pytest.mark.skipif(not _nanonameserver_available, reason="requires nanonameserver")
-def test_asyncio_retry_tcp_inbound_xfr():
+@retry_tcp_responses
+def test_asyncio_retry_tcp_inbound_xfr(response):
     dns.asyncbackend.set_default_backend("asyncio")
 
     async def run():
-        await udp_async_inbound_xfr()
+        await udp_async_inbound_xfr(response)
 
     try:
         runner = asyncio.run
