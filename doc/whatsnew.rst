@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The resolver no longer tries a name twice if the search list contains the root,
+  e.g. ``search .`` in ``/etc/resolv.conf``, or repeats a domain.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
