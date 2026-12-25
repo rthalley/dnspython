@@ -396,6 +396,14 @@ class NtoAAtoNTestCase(unittest.TestCase):
         for bad_address in bad_canonicalize_addrs:
             self.assertRaises(ValueError, lambda: dns.inet.canonicalize(bad_address))
 
+    def test_ipv6_v4_ending_rejects_trailing_newline_and_non_utf8(self):
+        for bad in ("::1.2.3.4\n", b"::1.2.3.4\n", b"\xff::1.2.3.4"):
+            with self.assertRaises(dns.exception.SyntaxError):
+                dns.ipv6.inet_aton(bad)
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.ipv6.inet_aton("::1.2.3.4\n%eth0", ignore_scope=True)
+        self.assertFalse(dns.inet.is_address("::1.2.3.4\n"))
+
 
 if __name__ == "__main__":
     unittest.main()
