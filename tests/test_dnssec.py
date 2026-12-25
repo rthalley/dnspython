@@ -1754,6 +1754,16 @@ class DNSSECMakeDSTestCase(unittest.TestCase):
 
         self.assertEqual(len(ds_rdataset), nkeys * len(algorithms))
 
+    def testMakeDSRdatasetFromKeys(self):  # type: () -> None
+        cdnskey = dns.rdata.from_text("IN", "CDNSKEY", example_sep_key.to_text())
+        expected = dns.rdataset.from_rdata(3600, example_ds_sha256, example_ds_sha384)
+        for key in (example_sep_key, cdnskey):
+            rrset = dns.rrset.from_rdata(abs_example, 3600, key)
+            ds_rdataset = dns.dnssec.make_ds_rdataset(rrset, {"SHA256", "SHA384"})
+            self.assertEqual(ds_rdataset.rdtype, dns.rdatatype.DS)
+            self.assertEqual(ds_rdataset, expected)
+            self.assertEqual(ds_rdataset.ttl, 3600)
+
 
 @unittest.skipUnless(dns.dnssec._have_pyca, "Python Cryptography cannot be imported")
 class DNSSECMakeDNSKEYTestCase(unittest.TestCase):
