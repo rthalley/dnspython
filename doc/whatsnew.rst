@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* On Windows, the ``Win32`` configuration method no longer returns the
+  ``fec0:0:0:ffff::1`` to ``::3`` placeholder addresses as nameservers, and
+  accepts a DNS suffix with a leading dot, as the other methods do.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
