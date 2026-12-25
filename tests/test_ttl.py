@@ -57,6 +57,19 @@ class TTLTestCase(unittest.TestCase):
             with self.assertRaises(dns.ttl.BadTTL):
                 dns.ttl.from_text(text)
 
+    def test_huge_digit_count(self):
+        # int() refuses strings with more than 4300 digits, counting
+        # leading zeros, and raises ValueError.  Valid TTLs with many
+        # leading zeros parse, and out-of-range TTLs raise BadTTL.
+        self.assertEqual(dns.ttl.from_text("0" * 5000 + "300"), 300)
+        self.assertEqual(dns.ttl.from_text("0" * 5000 + "1s"), 1)
+        with self.assertRaises(dns.ttl.BadTTL):
+            dns.ttl.from_text("9" * 5000)
+        with self.assertRaises(dns.ttl.BadTTL):
+            dns.ttl.from_text("9" * 5000 + "s")
+        with self.assertRaises(dns.ttl.BadTTL):
+            dns.ttl.from_text("4294967295s1s")
+
     def test_make_int(self):
         self.assertEqual(dns.ttl.make(0), 0)
         self.assertEqual(dns.ttl.make(300), 300)

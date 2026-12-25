@@ -285,6 +285,33 @@ class TokenizerTestCase(unittest.TestCase):
         v = tok.get_int(16)
         self.assertEqual(v, 255)
 
+    def testGetUIntHugeDigitCount(self):
+        # int() refuses strings with more than 4300 digits, counting
+        # leading zeros, and raises ValueError.  That must not leak:
+        # valid values with many leading zeros parse, and out-of-range
+        # values raise dns.exception.SyntaxError.
+        tok = dns.tokenizer.Tokenizer("0" * 5000 + "1")
+        self.assertEqual(tok.get_uint8(), 1)
+        tok = dns.tokenizer.Tokenizer("0" * 5000)
+        self.assertEqual(tok.get_int(), 0)
+        tok = dns.tokenizer.Tokenizer("0" * 5000 + "ff")
+        self.assertEqual(tok.get_uint16(base=16), 255)
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.tokenizer.Tokenizer("9" * 5000).get_int()
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.tokenizer.Tokenizer("9" * 5000).get_uint8()
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.tokenizer.Tokenizer("9" * 100).get_uint8()
+        # Bases like 16 are exempt from the input digit limit, so a
+        # huge hex token reaches the range check; formatting it into
+        # the error message must not leak ValueError either.
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.tokenizer.Tokenizer("f" * 5000).get_uint16(base=16)
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.tokenizer.Tokenizer("f" * 5000).get_uint32(base=16)
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.tokenizer.Tokenizer("f" * 5000).get_uint48(base=16)
+
     def testGetString(self):
         tok = dns.tokenizer.Tokenizer("foo")
         v = tok.get_string()

@@ -110,6 +110,20 @@ class GRangeTestCase(unittest.TestCase):
                 with self.assertRaises(dns.exception.SyntaxError):
                     dns.grange.from_text(text)
 
+    def test_huge_digit_count(self):
+        # int() refuses strings with more than 4300 digits, counting
+        # leading zeros, and raises ValueError.  That must not leak:
+        # valid ranges with many leading zeros parse, and out-of-range
+        # numbers raise dns.exception.SyntaxError as documented.
+        self.assertEqual(dns.grange.from_text("0" * 5000 + "1-2"), (1, 2, 1))
+        self.assertEqual(dns.grange.from_text("1-10/" + "0" * 5000 + "2"), (1, 10, 2))
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.grange.from_text("9" * 5000 + "-10")
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.grange.from_text("1-" + "9" * 5000)
+        with self.assertRaises(dns.exception.SyntaxError):
+            dns.grange.from_text("1-10/" + "9" * 5000)
+
 
 if __name__ == "__main__":
     unittest.main()
