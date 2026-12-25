@@ -69,6 +69,13 @@ class Set:
         k, _ = self.items.popitem()
         return k
 
+    def __setstate__(self, state):
+        # Used by pickle and copy.deepcopy().  Restoring the attributes here lets
+        # the immutability decorator permit it for immutable subclasses.
+        attributes, slots = state
+        for name, value in {**(attributes or {}), **slots}.items():
+            setattr(self, name, value)
+
     def _clone(self) -> "Set":
         """Make a (shallow) copy of the set.
 
