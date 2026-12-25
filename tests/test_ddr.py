@@ -113,6 +113,14 @@ def test_svcb_unsupported_mandatory_does_not_block_other_records():
     assert [info.hostname for info in infos] == ["good.example.net"]
 
 
+@pytest.mark.parametrize("priority, kinds", [(0, []), (1, ["DoH", "DoT", "DoQ"])])
+def test_svcb_alias_mode_params_ignored(priority, kinds):
+    # RFC 9460 section 2.4.2: the parameters of an AliasMode record MUST be
+    # ignored, so they must not designate a resolver.
+    svcb = f'{priority} r.example.net. alpn="dot,h2,doq" dohpath="/dns-query{{?dns}}"'
+    assert _svcb_nameserver_kinds(svcb) == kinds
+
+
 def _svcb_doh_url(svcb_text):
     rrset = dns.rrset.from_text("_dns.resolver.arpa.", 7200, "IN", "SVCB", svcb_text)
     answer = types.SimpleNamespace(nameserver="192.0.2.1", rrset=rrset)

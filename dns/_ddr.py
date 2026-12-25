@@ -151,6 +151,10 @@ def _extract_nameservers_from_svcb(answer):
         return []
     infos = []
     for rr in answer.rrset.processing_order():
+        if rr.priority == 0:
+            # Any parameters of an AliasMode record must be ignored (RFC 9460
+            # section 2.4.2), so it cannot designate a resolver itself.
+            continue
         mandatory = rr.params.get(dns.rdtypes.svcbbase.ParamKey.MANDATORY)
         if mandatory is not None and not set(mandatory.keys).issubset(
             _supported_mandatory_keys

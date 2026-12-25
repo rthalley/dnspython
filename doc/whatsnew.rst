@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* SVCB and HTTPS records in AliasMode (priority 0) may now have parameters, which
+  RFC 9460 section 2.4.2 requires recipients to ignore.  Previously such a record
+  was rejected, along with the message or zone containing it.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
