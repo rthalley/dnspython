@@ -51,6 +51,9 @@ What's New in dnspython
 * ``dns.dnssec.sign_zone()`` now stores the RRSIG signer name and the NSEC
   next name with the relativity of the zone it is signing.
 
+* Deleting an empty rdataset or RRset in a transaction no longer deletes everything
+  at the name.
+
 * The ``getnameinfo()`` installed by
   ``dns.resolver.override_system_resolver()`` now returns the port number as
   the service when the port has no service name, as the system's
