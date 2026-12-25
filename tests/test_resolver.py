@@ -1483,3 +1483,21 @@ def testAsyncResolverBackoffStaysWithinLifetime(monkeypatch):
             asyncio.run(run())
     assert len(wakeups) >= 3
     assert max(wakeups) <= 1.0 + 1e-9
+
+
+@pytest.mark.parametrize(
+    "nameserver, function",
+    [(dns.nameserver.DoTNameserver, "tls"), (dns.nameserver.DoQNameserver, "quic")],
+)
+def testEncryptedNameserverPassesSource(nameserver, function):
+    request = dns.message.make_query("example.", "A")
+    ns = nameserver("127.0.0.1")
+    args = (request, 1.0, "127.0.0.2", 5353, True)
+    with patch(f"dns.query.{function}") as query:
+        ns.query(*args)
+    with patch(f"dns.asyncquery.{function}") as async_query:
+        backend = dns.asyncbackend.get_backend("asyncio")
+        asyncio.run(ns.async_query(*args, backend))
+    for mock in (query, async_query):
+        assert mock.call_args.kwargs["source"] == "127.0.0.2"
+        assert mock.call_args.kwargs["source_port"] == 5353
