@@ -10,6 +10,10 @@ What's New in dnspython
   with the first key in the keyring, or the ``dns.tsig.Key`` given, as
   documented.  Queries were sent unsigned.
 
+* An IXFR over UDP whose response has the TC bit set now falls back to TCP, or
+  raises ``dns.xfr.UseTCP`` with ``UDPMode.ONLY``, as RFC 2181 section 9 says it
+  should.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
