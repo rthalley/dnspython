@@ -11,6 +11,14 @@ What's New in dnspython
   zone transfer of the root zone), and keeps the OPT RRset's owner name as
   ``dns.name.root``.
 
+* ``dns.resolver.Resolver.use_tsig()`` without a *keyname* now signs queries
+  with the first key in the keyring, or the ``dns.tsig.Key`` given, as
+  documented.  Queries were sent unsigned.
+
+* An IXFR over UDP whose response has the TC bit set now falls back to TCP, or
+  raises ``dns.xfr.UseTCP`` with ``UDPMode.ONLY``, as RFC 2181 section 9 says it
+  should.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
