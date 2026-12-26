@@ -124,6 +124,9 @@ What's New in dnspython
   ``dns.asyncresolver.Resolver.resolve()`` no longer sleep past the lifetime
   between passes over the nameservers.
 
+* ``dns.zone.Zone.to_text()`` and ``to_file()`` again write absolute names for
+  a relativized zone if ``relativize=False``.
+
 * ``dns.resolver.Resolver.resolve_name()`` and
   ``dns.asyncresolver.Resolver.resolve_name()`` no longer limit the lookup of
   each address family to the timeout for a single nameserver, so they can now

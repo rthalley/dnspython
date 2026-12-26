@@ -1866,6 +1866,20 @@ foo 300 IN SOA ns1 hostmaster 1 2 3 4 5
         # A style with no flags set must produce the same output as no style.
         self.assertEqual(z1.to_text(style=dns.zone.ZoneStyle()), z1.to_text())
 
+    def testToTextAbsoluteNamesFromRelativizedZone(self):
+        z = dns.zone.from_text(
+            "@ 60 SOA ns h 1 2 3 4 5\n@ 60 NS ns\nwww 60 A 10.0.0.1\n", "example."
+        )
+        expected = (
+            "example. 60 IN SOA ns.example. h.example. 1 2 3 4 5\n"
+            "example. 60 IN NS ns.example.\n"
+            "www.example. 60 IN A 10.0.0.1\n"
+        )
+        self.assertEqual(z.to_text(relativize=False, nl="\n"), expected)
+        f = StringIO()
+        z.to_file(f, relativize=False, nl="\n")
+        self.assertEqual(f.getvalue(), expected)
+
     def testGenericTextOfRelativeNames(self):
         # The zone's names are stored relative, and the generic rdata form
         # is wire data, so the origin is needed to make them absolute.
