@@ -248,6 +248,11 @@ if sys.platform == "win32":
             AF_INET = 2
             AF_INET6 = 23
             IF_TYPE_SOFTWARE_LOOPBACK = 24
+            # Windows reports these site-local addresses, deprecated by RFC 3879,
+            # for an adapter with no IPv6 DNS server configured.
+            PLACEHOLDER_NAMESERVERS = {
+                f"fec0:0000:0000:ffff:0000:0000:0000:{n:04x}" for n in (1, 2, 3)
+            }
 
             # Define necessary structures
             class SOCKADDRV4(ctypes.Structure):
@@ -393,7 +398,7 @@ if sys.platform == "win32":
                 # Get the domain from the DnsSuffix attribute.
                 dns_suffix = current_adapter.contents.DnsSuffix
                 if dns_suffix:
-                    self.info.domain = dns.name.from_text(dns_suffix)
+                    self.info.domain = _config_domain(dns_suffix)
 
                 current_dns_server = current_adapter.contents.FirstDnsServerAddress
                 while current_dns_server:
@@ -407,7 +412,7 @@ if sys.platform == "win32":
                         sockaddr = ctypes.cast(sockaddr, ctypes.POINTER(SOCKADDRV6))
                         ip = format_ipv6(sockaddr.contents)
 
-                    if ip:
+                    if ip and ip not in PLACEHOLDER_NAMESERVERS:
                         if ip not in self.info.nameservers:
                             self.info.nameservers.append(ip)
 

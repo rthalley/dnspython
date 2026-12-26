@@ -9,6 +9,7 @@ import dns.rcode
 import dns.rdataclass
 import dns.rdatatype
 import dns.resolver
+import dns.tsig
 import dns.tsigkeyring
 
 # Test the resolver's Resolution, i.e. the business logic of the resolver.
@@ -65,6 +66,30 @@ class ResolutionTestCase(unittest.TestCase):
             request, answer = self.resn.next_request()
 
         self.assertRaises(dns.resolver.NXDOMAIN, bad)
+
+    def test_next_request_tsig(self):
+        keyring = dns.tsigkeyring.from_text(
+            {
+                "key1.": "NjHwPsMKjdN++dOfE5iAiQ==",
+                "key2.": "tDz6cfXXGtNivRpQ98hr6A==",
+            }
+        )
+        key1 = dns.name.from_text("key1.")
+        key2 = dns.name.from_text("key2.")
+        for args, expected in (
+            ((keyring, "key2."), key2),
+            # Without a key name, the first key in the keyring is used.
+            ((keyring,), key1),
+            # A Key has a name of its own.
+            ((dns.tsig.Key(key2, keyring[key2]),), key2),
+        ):
+            self.resolver.use_tsig(*args)
+            resn = dns.resolver._Resolution(
+                self.resolver, self.qname, "A", "IN", False, True, False
+            )
+            request, _ = resn.next_request()
+            self.assertTrue(request.had_tsig)
+            self.assertEqual(request.keyname, expected)
 
     def test_next_request_exhaust_causes_nxdomain(self):
         def bad():

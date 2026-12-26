@@ -498,6 +498,31 @@ def test_zone_get_deleted(zone):
         assert txn.get(ns2, dns.rdatatype.A) is None
 
 
+@pytest.mark.parametrize("method", ["delete", "delete_exact"])
+@pytest.mark.parametrize("rdtype", [dns.rdatatype.A, dns.rdatatype.TXT])
+@pytest.mark.parametrize("as_rrset", [False, True])
+def test_zone_delete_no_records(zone, method, rdtype, as_rrset):
+    # Deleting an empty set of records is not a request to delete the name.
+    ns1 = dns.name.from_text("ns1", None)
+    if as_rrset:
+        args = (dns.rrset.RRset(ns1, dns.rdataclass.IN, rdtype),)
+    else:
+        args = (ns1, dns.rdataset.Rdataset(dns.rdataclass.IN, rdtype))
+    before = zone.to_text()
+    with zone.writer() as txn:
+        getattr(txn, method)(*args)
+        assert txn.name_exists(ns1)
+        assert not txn.changed()
+    assert zone.to_text() == before
+
+
+def test_zone_delete_no_records_bad_class(zone):
+    with zone.writer() as txn:
+        rds = dns.rdataset.Rdataset(dns.rdataclass.CH, dns.rdatatype.NS)
+        with pytest.raises(ValueError):
+            txn.delete(dns.name.empty, rds)
+
+
 def test_zone_bad_class(zone):
     with zone.writer() as txn:
         rds = dns.rdataset.from_text("ch", "ns", 300, "ns1", "ns2")

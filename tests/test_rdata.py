@@ -1351,6 +1351,23 @@ class RdataTestCase(unittest.TestCase):
                     new_text = rr.to_text(chunksize=chunksize)
                     self.assertEqual(output, new_text)
 
+    def test_to_text_separator(self):
+        ds = dns.rdata.from_text("IN", "DS", "12345 13 2 " + "ab" * 32)
+        key = dns.rdata.from_text(
+            "IN",
+            "DNSKEY",
+            "257 3 13 aCoEWYBBVsP9Fek2oC8yqU8ocKmnS1iDSFZNORnQuHKtJ9Wpyz+k"
+            "NryquB78Pyk/NTEoai5bxoipVQQXzHlzyg==",
+        )
+        ds_text = "12345 13 2 " + ":".join(["ab" * 8] * 4)
+        key_text = (
+            "257 3 13 aCoEWYBBVsP9Fek2:oC8yqU8ocKmnS1iD:SFZNORnQuHKtJ9Wp:"
+            "yz+kNryquB78Pyk/:NTEoai5bxoipVQQX:zHlzyg=="
+        )
+        for separator in (":", b":"):
+            self.assertEqual(ds.to_text(chunksize=16, separator=separator), ds_text)
+            self.assertEqual(key.to_text(chunksize=16, separator=separator), key_text)
+
     def test_simple_ordered_compare_when_equal(self):
         r1 = dns.rdata.from_text("IN", "AAAA", "::1")
         r2 = dns.rdata.from_text("IN", "AAAA", "0000:0000::1")

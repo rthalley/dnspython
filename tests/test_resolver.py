@@ -16,6 +16,7 @@
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 import asyncio
+import ctypes
 import pathlib
 import selectors
 import socket
@@ -30,6 +31,7 @@ import pytest
 import dns.asyncbackend
 import dns.asyncresolver
 import dns.e164
+import dns.inet
 import dns.message
 import dns.name
 import dns.nameserver
@@ -672,6 +674,25 @@ www.example. IN A
             ],
         )
 
+    def testSearchListsNoDuplicates(self):
+        def names(*texts):
+            return [dns.name.from_text(x) for x in texts]
+
+        www = dns.name.from_text("www", None)
+        ab = dns.name.from_text("a.b", None)
+        res = dns.resolver.Resolver(configure=False)
+        # systemd-resolved writes "search ." if there are no search domains.
+        res.read_resolv_conf(StringIO("nameserver 127.0.0.53\nsearch .\n"))
+        self.assertEqual(res._get_qnames_to_try(www, True), names("www"))
+        self.assertEqual(res._get_qnames_to_try(ab, True), names("a.b"))
+        # The root keeps its place in the search list.
+        res.search = names(".", "example")
+        self.assertEqual(res._get_qnames_to_try(www, True), names("www", "www.example"))
+        self.assertEqual(res._get_qnames_to_try(ab, True), names("a.b", "a.b.example"))
+        # A repeated search domain is only tried once.
+        res.search = names("example", "Example")
+        self.assertEqual(res._get_qnames_to_try(www, True), names("www.example", "www"))
+
     def testSearchListsAbsolute(self):
         res = dns.resolver.Resolver(configure=False)
         qname = dns.name.from_text("absolute")
@@ -1088,6 +1109,87 @@ class ResolverMiscTestCase(unittest.TestCase):
                 dns.win32util._config_method, dns.win32util.ConfigMethod.Win32
             )
 
+        def test_win32_getter(self):
+            # A fake GetAdaptersAddresses(), with the fields win32util reads.
+            class SockAddr(ctypes.Structure):
+                _fields_ = [
+                    ("family", ctypes.c_ushort),
+                    ("data", ctypes.c_ubyte * 26),
+                ]
+
+            class Server(ctypes.Structure):
+                _fields_ = [
+                    ("Length", ctypes.c_uint32),
+                    ("Reserved", ctypes.c_uint32),
+                    ("Next", ctypes.c_void_p),
+                    ("lpSockaddr", ctypes.c_void_p),
+                    ("iSockaddrLength", ctypes.c_int),
+                ]
+
+            class Adapter(ctypes.Structure):
+                _fields_ = [
+                    ("Length", ctypes.c_uint32),
+                    ("IfIndex", ctypes.c_uint32),
+                    ("Next", ctypes.c_void_p),
+                    ("AdapterName", ctypes.c_void_p),
+                    ("FirstUnicastAddress", ctypes.c_void_p),
+                    ("FirstAnycastAddress", ctypes.c_void_p),
+                    ("FirstMulticastAddress", ctypes.c_void_p),
+                    ("FirstDnsServerAddress", ctypes.c_void_p),
+                    ("DnsSuffix", ctypes.c_wchar_p),
+                    ("Description", ctypes.c_wchar_p),
+                    ("FriendlyName", ctypes.c_wchar_p),
+                    ("PhysicalAddress", ctypes.c_ubyte * 8),
+                    ("PhysicalAddressLength", ctypes.c_uint32),
+                    ("Flags", ctypes.c_uint32),
+                    ("Mtu", ctypes.c_uint32),
+                    ("IfType", ctypes.c_uint32),
+                    ("OperStatus", ctypes.c_uint),
+                ]
+
+            addresses = [
+                "fec0:0:0:ffff::1",
+                "fec0:0:0:ffff::2",
+                "fec0:0:0:ffff::3",
+                "2001:db8::53",
+                "192.0.2.53",
+            ]
+            keep = []
+            next_server = None
+            for address in reversed(addresses):
+                af = dns.inet.af_for_address(address)
+                packed = dns.inet.inet_pton(af, address)
+                sockaddr = SockAddr(af)
+                offset = 6 if af == socket.AF_INET6 else 2
+                sockaddr.data[offset : offset + len(packed)] = packed
+                server = Server(Next=next_server, lpSockaddr=ctypes.addressof(sockaddr))
+                next_server = ctypes.addressof(server)
+                keep.extend([sockaddr, server])
+            adapter = Adapter(
+                FirstDnsServerAddress=next_server,
+                DnsSuffix=".example",
+                IfType=6,  # Ethernet
+                OperStatus=1,  # up
+            )
+
+            def get_adapters_addresses(family, flags, reserved, buffer, size):
+                ctypes.memmove(buffer, ctypes.byref(adapter), ctypes.sizeof(adapter))
+                return 0
+
+            saved = dns.win32util._config_method
+            dns.win32util.set_config_method(dns.win32util.ConfigMethod.Win32)
+            try:
+                with patch.object(ctypes, "WinDLL") as windll:
+                    windll.return_value.GetAdaptersAddresses = get_adapters_addresses
+                    info = dns.win32util.get_dns_info()
+            finally:
+                dns.win32util.set_config_method(saved)
+            self.assertEqual(
+                info.nameservers,
+                ["2001:0db8:0000:0000:0000:0000:0000:0053", "192.0.2.53"],
+            )
+            self.assertEqual(info.domain, dns.name.from_text("example"))
+
 
 class ResolverNameserverValidTypeTestCase(unittest.TestCase):
     def test_set_nameservers_to_list(self):
@@ -1483,3 +1585,91 @@ def testAsyncResolverBackoffStaysWithinLifetime(monkeypatch):
             asyncio.run(run())
     assert len(wakeups) >= 3
     assert max(wakeups) <= 1.0 + 1e-9
+
+
+@pytest.mark.parametrize(
+    "nameserver, function",
+    [(dns.nameserver.DoTNameserver, "tls"), (dns.nameserver.DoQNameserver, "quic")],
+)
+def testEncryptedNameserverPassesSource(nameserver, function):
+    request = dns.message.make_query("example.", "A")
+    ns = nameserver("127.0.0.1")
+    args = (request, 1.0, "127.0.0.2", 5353, True)
+    with patch(f"dns.query.{function}") as query:
+        ns.query(*args)
+    with patch(f"dns.asyncquery.{function}") as async_query:
+        backend = dns.asyncbackend.get_backend("asyncio")
+        asyncio.run(ns.async_query(*args, backend))
+    for mock in (query, async_query):
+        assert mock.call_args.kwargs["source"] == "127.0.0.2"
+        assert mock.call_args.kwargs["source_port"] == 5353
+
+class UnresponsiveNameserver(FastServfailNameserver):
+    # Uses up the whole timeout on a FakeTime clock.
+    def query(self, request, timeout, *args, **kwargs):
+        self.clock.sleep(timeout)
+        raise dns.exception.Timeout(timeout=timeout)
+
+    async def async_query(self, request, timeout, *args, **kwargs):
+        return self.query(request, timeout)
+
+
+class AddressNameserver(FastServfailNameserver):
+    # Answers A and AAAA queries.
+    def query(self, request, *args, **kwargs):
+        question = request.question[0]
+        address = {
+            dns.rdatatype.A: "192.0.2.53",
+            dns.rdatatype.AAAA: "2001:db8::53",
+        }[question.rdtype]
+        response = dns.message.make_response(request)
+        rrset = response.find_rrset(
+            response.answer,
+            question.name,
+            question.rdclass,
+            question.rdtype,
+            create=True,
+        )
+        rrset.add(dns.rdata.from_text(question.rdclass, question.rdtype, address), 300)
+        return response
+
+    async def async_query(self, request, *args, **kwargs):
+        return self.query(request)
+
+
+# With a timeout of 2 seconds and a lifetime of 5, each of the two lookups
+# resolve_name() makes has time to give up on the first nameserver and ask the
+# second one.
+
+
+def testResolveNameTriesNextNameserver():
+    clock = FakeTime(now=0.0)
+    with clock:
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = [UnresponsiveNameserver(clock), AddressNameserver(clock)]
+        answers = res.resolve_name("www.dnspython.org.")
+    assert list(answers.addresses()) == ["2001:db8::53", "192.0.2.53"]
+
+
+def testAsyncResolveNameTriesNextNameserver():
+    clock = FakeTime(now=0.0)
+    res = dns.asyncresolver.Resolver(configure=False)
+    res.nameservers = [UnresponsiveNameserver(clock), AddressNameserver(clock)]
+
+    async def run():
+        return await res.resolve_name("www.dnspython.org.")
+
+    with clock:
+        answers = asyncio.run(run())
+    assert list(answers.addresses()) == ["2001:db8::53", "192.0.2.53"]
+
+
+def testResolveNameStaysWithinLifetime(monkeypatch):
+    clock = FakeTime(now=0.0)
+    monkeypatch.setattr(time, "sleep", clock.sleep)
+    with clock:
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = [UnresponsiveNameserver(clock)]
+        with pytest.raises(dns.resolver.LifetimeTimeout):
+            res.resolve_name("www.dnspython.org.", lifetime=3.0)
+    assert clock.now == pytest.approx(3.0)

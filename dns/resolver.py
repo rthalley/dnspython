@@ -719,7 +719,7 @@ class _Resolution:
 
             # Build the request
             request = dns.message.make_query(self.qname, self.rdtype, self.rdclass)
-            if self.resolver.keyname is not None:
+            if self.resolver.keyring is not None:
                 request.use_tsig(
                     self.resolver.keyring,
                     self.resolver.keyname,
@@ -1062,7 +1062,7 @@ class BaseResolver:
         except AttributeError:
             raise NotImplementedError
 
-    def _compute_timeout(
+    def _compute_remaining_lifetime(
         self,
         start: float,
         lifetime: float | None = None,
@@ -1084,7 +1084,17 @@ class BaseResolver:
                 duration = 0
         if duration >= lifetime:
             raise LifetimeTimeout(timeout=duration, errors=errors)
-        return min(lifetime - duration, self.timeout)
+        return lifetime - duration
+
+    def _compute_timeout(
+        self,
+        start: float,
+        lifetime: float | None = None,
+        errors: list[ErrorTuple] | None = None,
+    ) -> float:
+        # The timeout for one query to one nameserver.
+        remaining = self._compute_remaining_lifetime(start, lifetime, errors)
+        return min(remaining, self.timeout)
 
     def _compute_backoff(
         self,
@@ -1139,7 +1149,9 @@ class BaseResolver:
                     qnames_to_try.append(abs_qname)
             else:
                 qnames_to_try.append(abs_qname)
-        return qnames_to_try
+        # The search list may contain the root or repeat a domain, but there is
+        # no point in trying a name more than once.
+        return list(dict.fromkeys(qnames_to_try))
 
     def use_tsig(
         self,
@@ -1451,7 +1463,7 @@ class Resolver(BaseResolver):
             name,
             dns.rdatatype.AAAA,
             raise_on_no_answer=False,
-            lifetime=self._compute_timeout(start, lifetime),
+            lifetime=self._compute_remaining_lifetime(start, lifetime),
             **modified_kwargs,
         )
         # Note that setting name ensures we query the same name
@@ -1464,7 +1476,7 @@ class Resolver(BaseResolver):
             name,
             dns.rdatatype.A,
             raise_on_no_answer=False,
-            lifetime=self._compute_timeout(start, lifetime),
+            lifetime=self._compute_remaining_lifetime(start, lifetime),
             **modified_kwargs,
         )
         answers = HostAnswers.make(v6=v6, v4=v4, add_empty=not raise_on_no_answer)
@@ -1880,6 +1892,12 @@ def _getaddrinfo(
         return _original_getaddrinfo(host, service, family, type, proto, flags)
     except Exception:
         pass
+    if isinstance(host, bytes):
+        # The system's getaddrinfo() also accepts bytes; trio and anyio pass them.
+        try:
+            host = host.decode("ascii")
+        except UnicodeDecodeError:
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
     # Something needs resolution!
     try:
         assert _resolver is not None
@@ -1935,7 +1953,7 @@ def _getnameinfo(sockaddr, flags=0):
         scope = sockaddr[3]
         family = socket.AF_INET6
     else:
-        scope = None
+        scope = 0
         family = socket.AF_INET
     tuples = _getaddrinfo(host, port, family, socket.SOCK_STREAM, socket.SOL_TCP, 0)
     if len(tuples) > 1:
@@ -1958,11 +1976,11 @@ def _getnameinfo(sockaddr, flags=0):
             if flags & socket.NI_NAMEREQD:
                 raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
             hostname = addr
-            if scope is not None:
+            if scope:
                 hostname += "%" + str(scope)
     else:
         hostname = addr
-        if scope is not None:
+        if scope:
             hostname += "%" + str(scope)
     if flags & socket.NI_NUMERICSERV:
         service = str(port)

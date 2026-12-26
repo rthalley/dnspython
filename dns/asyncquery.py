@@ -49,6 +49,8 @@ from dns.query import (
     _account_for_age,
     _check_status,
     _compute_times,
+    _http3_age,
+    _http_age,
     _matches_destination,
     _remaining,
     _validate_https_url,
@@ -725,7 +727,7 @@ async def https(
     r.time = response.elapsed.total_seconds()
     if not q.is_response(r):
         raise BadResponse
-    _account_for_age(r, response)
+    _account_for_age(r, _http_age(response))
     return r
 
 
@@ -779,6 +781,7 @@ async def _http3(
                 stream.send_h3(url, wire, post)
                 wire = await stream.receive(_remaining(expiration))
                 _check_status(stream.headers(), where, wire)
+                age = _http3_age(stream.headers())
             finish = time.time()
         r = dns.message.from_wire(
             wire,
@@ -790,6 +793,7 @@ async def _http3(
     r.time = max(finish - start, 0.0)
     if not q.is_response(r):
         raise BadResponse
+    _account_for_age(r, age)
     return r
 
 

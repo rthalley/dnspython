@@ -1806,7 +1806,7 @@ class DNSSECMakeDNSKEYTestCase(unittest.TestCase):
         for d, c in zip(dnskey_rdataset, cdnskey_rdataset):
             self.assertTrue(isinstance(d, dns.rdtypes.ANY.DNSKEY.DNSKEY))
             self.assertTrue(isinstance(c, dns.rdtypes.ANY.CDNSKEY.CDNSKEY))
-            self.assertEqual(d, c)
+            self.assertEqual(d.to_wire(), c.to_wire())
 
     # XXXRTH This test is fine but is noticably slow, so I have commented it out for
     # now

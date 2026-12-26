@@ -6,6 +6,37 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.nameserver.DoTNameserver`` and ``dns.nameserver.DoQNameserver`` now
+  use the *source* and *source_port* of a query, e.g. from
+  ``dns.resolver.Resolver.resolve()``, instead of ignoring them.
+
+* The ``getaddrinfo()`` installed by
+  ``dns.resolver.override_system_resolver()`` now accepts a host given as
+  ``bytes``, as the system's ``getaddrinfo()`` does.
+
+* On Windows, the ``Win32`` configuration method no longer returns the
+  ``fec0:0:0:ffff::1`` to ``::3`` placeholder addresses as nameservers, and
+  accepts a DNS suffix with a leading dot, as the other methods do.
+
+* The resolver no longer tries a name twice if the search list contains the root,
+  e.g. ``search .`` in ``/etc/resolv.conf``, or repeats a domain.
+
+* The immutable rdatasets and nodes returned by zone transactions and
+  versioned zones can now be pickled and deep-copied.
+
+* ``dns.message.from_wire()`` no longer raises ``dns.message.BadEDNS`` when
+  parsing an EDNS message with ``origin=dns.name.root`` (e.g. a relativized
+  zone transfer of the root zone), and keeps the OPT RRset's owner name as
+  ``dns.name.root``.
+
+* ``dns.resolver.Resolver.use_tsig()`` without a *keyname* now signs queries
+  with the first key in the keyring, or the ``dns.tsig.Key`` given, as
+  documented.  Queries were sent unsigned.
+
+* An IXFR over UDP whose response has the TC bit set now falls back to TCP, or
+  raises ``dns.xfr.UseTCP`` with ``UDPMode.ONLY``, as RFC 2181 section 9 says it
+  should.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
@@ -35,6 +66,9 @@ What's New in dnspython
 * The DNSSEC validator now requires an RSA or DSA DNSKEY to have a key size
   the relevant RFC allows.
 
+* ``to_text()`` accepts the ``separator`` argument again.  It raised
+  ``TypeError``.
+
 * ``dns.name.Name.to_text()`` is faster.  A name with nothing to escape is now
   converted in one step, instead of one label and one byte at a time, so e.g.
   ``www.example.com.`` takes about half the time it did.
@@ -51,10 +85,16 @@ What's New in dnspython
 * ``dns.dnssec.sign_zone()`` now stores the RRSIG signer name and the NSEC
   next name with the relativity of the zone it is signing.
 
+* Deleting an empty rdataset or RRset in a transaction no longer deletes everything
+  at the name.
+
 * The ``getnameinfo()`` installed by
   ``dns.resolver.override_system_resolver()`` now returns the port number as
   the service when the port has no service name, as the system's
   ``getnameinfo()`` does, rather than raising ``OSError``.
+
+* The same ``getnameinfo()`` no longer appends ``%0`` to an IPv6 address whose
+  scope id is zero.
 
 * ``dns.query.https()``, ``dns.asyncquery.https()``, and
   ``dns.nameserver.DoHNameserver`` now reject URLs which do not use the
@@ -86,6 +126,11 @@ What's New in dnspython
 
 * ``dns.zone.Zone.to_text()`` and ``to_file()`` again write absolute names for
   a relativized zone if ``relativize=False``.
+
+* ``dns.resolver.Resolver.resolve_name()`` and
+  ``dns.asyncresolver.Resolver.resolve_name()`` no longer limit the lookup of
+  each address family to the timeout for a single nameserver, so they can now
+  try the next nameserver when one does not respond.
 
 * ``dns.zone.Zone.to_file()`` and ``dns.zone.Zone.to_text()`` now end every
   line with *nl*.
@@ -238,7 +283,8 @@ What's New in dnspython
   satisfy a type checker.
 
 * ``dns.query.https()`` now accounts for the ``Age`` response header when it
-  sets the TTL of a response.  ``dns.asyncquery.https()`` does the same.
+  sets the TTL of a response, including over HTTP/3.
+  ``dns.asyncquery.https()`` does the same.
 
 2.9.2
 -----

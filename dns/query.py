@@ -468,6 +468,19 @@ def _http_age(response: "httpx2.Response") -> int:
         value = response.headers.get("age")
     except Exception:  # a response object without headers
         return 0
+    return _parse_age(value)
+
+
+def _http3_age(headers: dns.quic.Headers) -> int:
+    """Like _http_age(), for the headers of an HTTP/3 response."""
+    try:
+        value = _find_header(headers, b"age")
+    except KeyError:
+        return 0
+    return _parse_age(value)
+
+
+def _parse_age(value: str | bytes | None) -> int:
     if value is None:
         return 0
     try:
@@ -477,9 +490,8 @@ def _http_age(response: "httpx2.Response") -> int:
     return max(0, age)
 
 
-def _account_for_age(r: dns.message.Message, response: "httpx2.Response") -> None:
+def _account_for_age(r: dns.message.Message, age: int) -> None:
     """Reduce the TTLs of *r* by the HTTP Age of the response it came from."""
-    age = _http_age(response)
     if age <= 0:
         return
     for section in (r.answer, r.authority, r.additional):
@@ -698,7 +710,7 @@ def https(
     r.time = response.elapsed.total_seconds()
     if not q.is_response(r):
         raise BadResponse
-    _account_for_age(r, response)
+    _account_for_age(r, _http_age(response))
     return r
 
 
@@ -775,6 +787,7 @@ def _http3(
             stream.send_h3(url, wire, post)
             wire = stream.receive(_remaining(expiration))
             _check_status(stream.headers(), where, wire)
+            age = _http3_age(stream.headers())
         finish = time.time()
     r = dns.message.from_wire(
         wire,
@@ -786,6 +799,7 @@ def _http3(
     r.time = max(finish - start, 0.0)
     if not q.is_response(r):
         raise BadResponse
+    _account_for_age(r, age)
     return r
 
 

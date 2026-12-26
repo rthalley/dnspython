@@ -95,9 +95,9 @@ def inet_ntoa(address: bytes) -> str:
     return thex
 
 
-_v4_ending = re.compile(rb"(.*):(\d+\.\d+\.\d+\.\d+)$")
+_v4_ending = re.compile(rb"(.*):(\d+\.\d+\.\d+\.\d+)\Z")
 _colon_colon_start = re.compile(rb"::.*")
-_colon_colon_end = re.compile(rb".*::$")
+_colon_colon_end = re.compile(rb".*::\Z")
 
 
 def inet_aton(text: str | bytes, ignore_scope: bool = False) -> bytes:
@@ -141,9 +141,7 @@ def inet_aton(text: str | bytes, ignore_scope: bool = False) -> bytes:
     m = _v4_ending.match(btext)
     if m is not None:
         b = dns.ipv4.inet_aton(m.group(2))
-        btext = (
-            f"{m.group(1).decode()}:{b[0]:02x}{b[1]:02x}:{b[2]:02x}{b[3]:02x}"
-        ).encode()
+        btext = b"%s:%02x%02x:%02x%02x" % (m.group(1), b[0], b[1], b[2], b[3])
     #
     # Try to turn '::<whatever>' into ':<whatever>'; if no match try to
     # turn '<whatever>::' into '<whatever>:'
