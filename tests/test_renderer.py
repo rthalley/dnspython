@@ -123,3 +123,24 @@ class RendererTestCase(unittest.TestCase):
             r.reserve(-1)
         with self.assertRaises(ValueError):
             r.reserve(513)
+
+    def test_tsig_key_object_uses_key_algorithm(self):
+        key = dns.tsig.Key("key.", b"12345678", dns.tsig.HMAC_SHA512)
+        local_keyring = {key.name: key}
+        qname = dns.name.from_text("foo.example.")
+
+        r = dns.renderer.Renderer(id=1, flags=dns.flags.RD, max_size=512)
+        r.add_question(qname, dns.rdatatype.A)
+        r.write_header()
+        r.add_tsig(key.name, key, 300, r.id, 0, b"", b"")
+        msg = dns.message.from_wire(r.get_wire(), keyring=local_keyring)
+        self.assertEqual(msg.tsig[0].algorithm, dns.tsig.HMAC_SHA512)
+
+        r = dns.renderer.Renderer(id=2, flags=dns.flags.RD, max_size=512)
+        r.add_question(qname, dns.rdatatype.A)
+        r.write_header()
+        r.add_multi_tsig(None, key.name, key, 300, r.id, 0, b"", b"")
+        msg_multi = dns.message.from_wire(
+            r.get_wire(), keyring=local_keyring, multi=True
+        )
+        self.assertEqual(msg_multi.tsig[0].algorithm, dns.tsig.HMAC_SHA512)
