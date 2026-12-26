@@ -831,7 +831,7 @@ def make_ds_rdataset(
 def cds_rdataset_to_ds_rdataset(
     rdataset: dns.rdataset.Rdataset,
 ) -> dns.rdataset.Rdataset:
-    """Create a CDS record from DS.
+    """Convert a CDS rdataset into a DS rdataset.
 
     :param rdataset: The CDS rdataset to convert to DS.
     :type rdataset: :py:class:`dns.rdataset.Rdataset`
@@ -844,7 +844,7 @@ def cds_rdataset_to_ds_rdataset(
     res = []
     for rdata in rdataset:
         res.append(
-            CDS(
+            DS(
                 rdclass=rdata.rdclass,
                 rdtype=dns.rdatatype.DS,
                 key_tag=rdata.key_tag,
@@ -904,7 +904,7 @@ def dnskey_rdataset_to_cdnskey_rdataset(
         res.append(
             CDNSKEY(
                 rdclass=rdataset.rdclass,
-                rdtype=rdataset.rdtype,
+                rdtype=dns.rdatatype.CDNSKEY,
                 flags=rdata.flags,
                 protocol=rdata.protocol,
                 algorithm=rdata.algorithm,

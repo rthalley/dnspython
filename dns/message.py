@@ -1313,7 +1313,7 @@ class _WireReader:
                     deleting,
                     empty,
                 ) = self.message._parse_special_rr_header(
-                    section_number, count, i, name, rdclass, rdtype
+                    section_number, count, i, absolute_name, rdclass, rdtype
                 )
             else:
                 rdclass, rdtype, deleting, empty = self.message._parse_rr_header(
@@ -1338,7 +1338,7 @@ class _WireReader:
                 if self.message.xfr and rdtype == dns.rdatatype.SOA:
                     force_unique = True
                 if rdtype == dns.rdatatype.OPT:
-                    self.message.opt = dns.rrset.from_rdata(name, ttl, rd)
+                    self.message.opt = dns.rrset.from_rdata(absolute_name, ttl, rd)
                 elif rdtype == dns.rdatatype.TSIG:
                     if self.keyring is None or self.keyring is True:
                         raise UnknownTSIGKey("got signed message without keyring")

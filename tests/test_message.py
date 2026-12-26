@@ -17,6 +17,7 @@
 # OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 import binascii
+import io
 import pathlib
 import unittest
 
@@ -33,6 +34,8 @@ import dns.rrset
 import dns.tsig
 import dns.tsigkeyring
 import dns.update
+import dns.xfr
+import dns.zone
 from tests.util import here
 
 query_text = """id 1234
@@ -708,6 +711,51 @@ class MessageTestCase(unittest.TestCase):
         wire = q.to_wire()
         with self.assertRaises(dns.message.BadEDNS):
             dns.message.from_wire(wire)
+
+    def test_opt_with_root_origin(self):
+        # RFC 6891 section 6.1.2: an OPT record's owner name is always the root
+        # domain and must not be relativized against origin=dns.name.root.
+        nsid = dns.edns.NSIDOption(b"root")
+        q = dns.message.make_query("www.example.", "A", use_edns=0, options=[nsid])
+        wire = q.to_wire()
+        m = dns.message.from_wire(wire, origin=dns.name.root)
+        self.assertEqual(m.edns, 0)
+        self.assertIsNotNone(m.opt)
+        self.assertEqual(m.opt.name, dns.name.root)
+        self.assertEqual(list(m.options), [nsid])
+        self.assertEqual(m.question[0].name, dns.name.from_text("www.example", None))
+        # The OPT RRset keeps an absolute owner name, so serializing it without
+        # an origin succeeds and round-trips cleanly.
+        m.opt.to_wire(io.BytesIO())
+        m2 = dns.message.from_wire(m.to_wire())
+        self.assertEqual(m2.edns, 0)
+        self.assertEqual(m2.opt.name, dns.name.root)
+        self.assertEqual(list(m2.options), [nsid])
+
+        # A malformed OPT record with a non-root owner name is still rejected.
+        bad = dns.message.Message(id=1)
+        opt = dns.rdtypes.ANY.OPT.OPT(1200, dns.rdatatype.OPT, ())
+        bad.additional.append(dns.rrset.from_rdata("foo.", 0, opt))
+        with self.assertRaises(dns.message.BadEDNS):
+            dns.message.from_wire(bad.to_wire(), origin=dns.name.root)
+
+        # Relativized root-zone AXFR response carrying an EDNS0 OPT record.
+        zone = dns.zone.Zone(dns.name.root, relativize=True)
+        xfr_q, _ = dns.xfr.make_query(zone, serial=None, use_edns=0)
+        xfr_r = dns.message.make_response(xfr_q)
+        soa = dns.rrset.from_text(".", 86400, "IN", "SOA", "ns. . 1 3600 600 86400 300")
+        ns = dns.rrset.from_text(".", 86400, "IN", "NS", "ns.")
+        xfr_r.answer.extend([soa, ns, soa])
+        parsed = dns.message.from_wire(
+            xfr_r.to_wire(), xfr=True, origin=zone.from_wire_origin()
+        )
+        self.assertEqual(parsed.edns, 0)
+        self.assertIsNotNone(parsed.opt)
+        self.assertEqual(parsed.opt.name, dns.name.root)
+        self.assertTrue(xfr_q.is_response(parsed))
+        with dns.xfr.Inbound(zone) as inbound:
+            self.assertTrue(inbound.process_message(parsed))
+        self.assertEqual(zone.get_soa().serial, 1)
 
     def test_bad_tsig(self):
         keyname = dns.name.from_text("key.")
