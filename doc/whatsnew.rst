@@ -37,6 +37,10 @@ What's New in dnspython
   raises ``dns.xfr.UseTCP`` with ``UDPMode.ONLY``, as RFC 2181 section 9 says it
   should.
 
+* SVCB and HTTPS records in AliasMode (priority 0) may now have parameters, which
+  RFC 9460 section 2.4.2 requires recipients to ignore.  Previously such a record
+  was rejected, along with the message or zone containing it.
+
 * The NSEC record ``dns.dnssec.sign_zone()`` creates at a delegation no longer
   lists the types of glue records, as RFC 4035 section 2.3 requires.
 
