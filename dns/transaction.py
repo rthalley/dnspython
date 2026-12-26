@@ -556,9 +556,12 @@ class Transaction:
                     f"{method} requires a name or RRset as the first argument"
                 )
             self._raise_if_not_empty(method, args)
-            if rdataset:
+            if rdataset is not None:
                 if rdataset.rdclass != self.manager.get_class():
                     raise ValueError(f"{method} has objects of wrong RdataClass")
+                if len(rdataset) == 0:
+                    # No records to delete, which is not the same as deleting the name.
+                    return
                 existing = self._get_rdataset(name, rdataset.rdtype, rdataset.covers)
                 if existing is not None:
                     if exact:
