@@ -5,6 +5,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+import dns.message
 import dns.name
 import dns.rdataclass
 import dns.rdatatype
@@ -250,6 +251,47 @@ class OverrideSystemResolverUsingFakeResolverTestCase(unittest.TestCase):
                 ("192.0.2.1", 61000), socket.NI_NUMERICHOST | socket.NI_DGRAM
             )
             self.assertEqual(info, ("192.0.2.1", "61000"))
+
+
+class OverrideSystemResolverUsingCachedAnswersTestCase(unittest.TestCase):
+    def setUp(self):
+        self.res = dns.resolver.Resolver(configure=False)
+        self.res.cache = dns.resolver.Cache()
+        qname = dns.name.from_text("www.example.")
+        for rdtype, address in (("A", "192.0.2.1"), ("AAAA", "2001:db8::1")):
+            response = dns.message.from_text(f"""id 1
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+www.example. IN {rdtype}
+;ANSWER
+www.example. 300 IN {rdtype} {address}
+""")
+            answer = dns.resolver.Answer(
+                qname, dns.rdatatype.from_text(rdtype), dns.rdataclass.IN, response
+            )
+            self.res.cache.put((qname, answer.rdtype, answer.rdclass), answer)
+        dns.resolver.override_system_resolver(self.res)
+
+    def tearDown(self):
+        dns.resolver.restore_system_resolver()
+        self.res = None
+
+    def test_bytes_host(self):
+        infos = socket.getaddrinfo(b"www.example", 443, type=socket.SOCK_STREAM)
+        self.assertEqual({info[4][0] for info in infos}, {"192.0.2.1", "2001:db8::1"})
+        self.assertEqual(
+            infos, socket.getaddrinfo("www.example", 443, type=socket.SOCK_STREAM)
+        )
+        self.assertEqual(socket.gethostbyname(b"www.example"), "192.0.2.1")
+
+    def test_non_ascii_bytes_host(self):
+        # The system's getaddrinfo() does not know such a name either.
+        for host in (b"b\xc3\xbccher.example", b"www\xff.example"):
+            with self.assertRaises(socket.gaierror) as cm:
+                socket.getaddrinfo(host, 443)
+            self.assertEqual(cm.exception.errno, socket.EAI_NONAME)
 
 
 @unittest.skipIf(not tests.util.is_internet_reachable(), "Internet not reachable")
