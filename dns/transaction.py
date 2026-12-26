@@ -467,8 +467,9 @@ class Transaction:
             if rdataset.rdclass != self.manager.get_class():
                 raise ValueError(f"{method} has objects of wrong RdataClass")
             if rdataset.rdtype == dns.rdatatype.SOA:
-                _, _, origin = self._origin_information()
-                if name != origin:
+                # Either form of the origin is ok, as it is for any other type.
+                absolute_origin, _, _ = self._origin_information()
+                if name not in (absolute_origin, dns.name.empty):
                     raise ValueError(f"{method} has non-origin SOA")
             self._raise_if_not_empty(method, args)
             if not replace:
