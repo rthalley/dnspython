@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.nameserver.DoTNameserver`` and ``dns.nameserver.DoQNameserver`` now
+  use the *source* and *source_port* of a query, e.g. from
+  ``dns.resolver.Resolver.resolve()``, instead of ignoring them.
+
 * The ``getaddrinfo()`` installed by
   ``dns.resolver.override_system_resolver()`` now accepts a host given as
   ``bytes``, as the system's ``getaddrinfo()`` does.
