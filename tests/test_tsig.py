@@ -553,3 +553,21 @@ example. 300 IN SOA . . 1 2 3 4 5
         q4 = dns.message.from_wire(wire, keyring=keyring)
         q4.use_tsig(dns.tsig.Key(keyname, "abcd"))
         self.assertNotEqual(q4.to_wire(), wire)
+
+    def test_sign_defaults_time_to_rdata_time_signed(self):
+        key = dns.tsig.Key(keyname, keyring[keyname], dns.tsig.HMAC_SHA256)
+        tsig_rd = dns.rdtypes.ANY.TSIG.TSIG(
+            dns.rdataclass.ANY,
+            dns.rdatatype.TSIG,
+            dns.tsig.HMAC_SHA256,
+            1700000000,
+            300,
+            b"",
+            1,
+            0,
+            b"",
+        )
+        wire = dns.message.make_query("example.", "A").to_wire()
+        signed_default, _ = dns.tsig.sign(wire, key, tsig_rd)
+        signed_explicit, _ = dns.tsig.sign(wire, key, tsig_rd, time=1700000000)
+        self.assertEqual(signed_default, signed_explicit)

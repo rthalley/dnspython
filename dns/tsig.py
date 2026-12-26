@@ -269,6 +269,8 @@ def sign(wire, key, rdata, time=None, request_mac=None, ctx=None, multi=False):
     @raises NotImplementedError: I{algorithm} is not supported
     """
 
+    if time is None:
+        time = rdata.time_signed
     ctx = _digest(wire, key, rdata, time, request_mac, ctx, multi)
     mac = ctx.sign()
     tsig = rdata.replace(time_signed=time, mac=mac)
