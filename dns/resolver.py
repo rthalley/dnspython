@@ -719,7 +719,7 @@ class _Resolution:
 
             # Build the request
             request = dns.message.make_query(self.qname, self.rdtype, self.rdclass)
-            if self.resolver.keyname is not None:
+            if self.resolver.keyring is not None:
                 request.use_tsig(
                     self.resolver.keyring,
                     self.resolver.keyname,
@@ -1139,7 +1139,9 @@ class BaseResolver:
                     qnames_to_try.append(abs_qname)
             else:
                 qnames_to_try.append(abs_qname)
-        return qnames_to_try
+        # The search list may contain the root or repeat a domain, but there is
+        # no point in trying a name more than once.
+        return list(dict.fromkeys(qnames_to_try))
 
     def use_tsig(
         self,

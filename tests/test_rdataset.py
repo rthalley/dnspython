@@ -1,14 +1,19 @@
 # -*- coding: utf-8
 # Copyright (C) Dnspython Contributors, see LICENSE for text of ISC license
 
+import copy
+import pickle
 import unittest
 
+import dns.btreezone
 import dns.name
 import dns.rdata
 import dns.rdataclass
 import dns.rdataset
 import dns.rdatatype
 import dns.ttl
+import dns.versioned
+import dns.zone
 
 
 class RdatasetTestCase(unittest.TestCase):
@@ -174,6 +179,38 @@ class ImmutableRdatasetTestCase(unittest.TestCase):
         expected = dns.rdataset.from_text("in", "a", 300, "10.0.0.2")
         intersection = rds1.intersection(rds2)
         self.assertEqual(intersection, expected)
+
+    def test_pickle_and_deepcopy(self):
+        rds = dns.rdataset.from_text("in", "a", 300, "10.0.0.1")
+        irds = dns.rdataset.ImmutableRdataset(rds)
+        for copied in (pickle.loads(pickle.dumps(irds)), copy.deepcopy(irds)):
+            self.assertIsInstance(copied, dns.rdataset.ImmutableRdataset)
+            self.assertEqual(copied, irds)
+            self.assertEqual(copied.ttl, 300)
+            with self.assertRaises(TypeError):
+                copied.add(rds[0])
+
+    def test_pickle_and_copy_immutable_nodes(self):
+        name = dns.name.from_text("www", None)
+        for factory in (dns.zone.Zone, dns.versioned.Zone, dns.btreezone.Zone):
+            zone = dns.zone.from_text(
+                "@ 300 SOA ns h 1 2 3 4 5\n@ 300 NS ns\nwww 300 A 10.0.0.1\n",
+                origin="example.",
+                zone_factory=factory,
+            )
+            with zone.reader() as txn:
+                node = txn.get_node(name)
+            for copied in (
+                pickle.loads(pickle.dumps(node)),
+                copy.deepcopy(node),
+                copy.copy(node),
+            ):
+                self.assertIs(type(copied), type(node))
+                self.assertEqual(list(copied), list(node))
+                with self.assertRaises(TypeError):
+                    copied.find_rdataset(
+                        dns.rdataclass.IN, dns.rdatatype.MX, create=True
+                    )
 
 
 if __name__ == "__main__":

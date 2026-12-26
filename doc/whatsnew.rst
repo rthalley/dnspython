@@ -6,6 +6,25 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* The resolver no longer tries a name twice if the search list contains the root,
+  e.g. ``search .`` in ``/etc/resolv.conf``, or repeats a domain.
+
+* The immutable rdatasets and nodes returned by zone transactions and
+  versioned zones can now be pickled and deep-copied.
+
+* ``dns.message.from_wire()`` no longer raises ``dns.message.BadEDNS`` when
+  parsing an EDNS message with ``origin=dns.name.root`` (e.g. a relativized
+  zone transfer of the root zone), and keeps the OPT RRset's owner name as
+  ``dns.name.root``.
+
+* ``dns.resolver.Resolver.use_tsig()`` without a *keyname* now signs queries
+  with the first key in the keyring, or the ``dns.tsig.Key`` given, as
+  documented.  Queries were sent unsigned.
+
+* An IXFR over UDP whose response has the TC bit set now falls back to TCP, or
+  raises ``dns.xfr.UseTCP`` with ``UDPMode.ONLY``, as RFC 2181 section 9 says it
+  should.
+
 * SVCB and HTTPS records in AliasMode (priority 0) may now have parameters, which
   RFC 9460 section 2.4.2 requires recipients to ignore.  Previously such a record
   was rejected, along with the message or zone containing it.
