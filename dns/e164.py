@@ -42,10 +42,13 @@ def from_e164(
     :param origin: The domain in which the number should be constructed.
         Default is ``e164.arpa.``
     :type origin: :py:class:`dns.name.Name`
+    :raises dns.exception.SyntaxError: If the text contains no digits.
     :rtype: :py:class:`dns.name.Name`
     """
 
     parts = [d for d in text if dns._text_util.is_ascii_digit(d)]
+    if not parts:
+        raise dns.exception.SyntaxError("no digits in E.164 number")
     parts.reverse()
     return dns.name.from_text(".".join(parts), origin=origin)
 
@@ -71,11 +74,15 @@ def to_e164(
     :param want_plus_prefix: If ``True``, add a ``'+'`` prefix to the
         returned number.
     :type want_plus_prefix: bool
+    :raises dns.exception.SyntaxError: If the name contains no digit
+        labels, or contains non-digit labels.
     :rtype: str
     """
     if origin is not None:
         name = name.relativize(origin)
     dlabels = [d for d in name.labels if d.isdigit() and len(d) == 1]
+    if not dlabels:
+        raise dns.exception.SyntaxError("no digit labels in ENUM domain name")
     if len(dlabels) != len(name.labels):
         raise dns.exception.SyntaxError("non-digit labels in ENUM domain name")
     dlabels.reverse()

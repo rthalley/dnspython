@@ -1203,6 +1203,24 @@ class NameTestCase(unittest.TestCase):
         n = dns.name.from_text("2.1.2.q.5.5.5.0.5.6.1.e164.arpa.")
         self.assertRaises(dns.exception.SyntaxError, lambda: dns.e164.to_e164(n))
 
+    def testE164NoDigits(self):
+        # A number with no digits at all is not an E.164 number; it must
+        # not silently become the ENUM origin itself.
+        for text in ("", "+", "abc", "+ ( ) -"):
+            self.assertRaises(
+                dns.exception.SyntaxError, lambda: dns.e164.from_e164(text)
+            )
+
+    def testEnumOriginToE164(self):
+        # The ENUM origin itself contains no number, so it must not
+        # become a bare "+".
+        n = dns.name.from_text("e164.arpa.")
+        self.assertRaises(dns.exception.SyntaxError, lambda: dns.e164.to_e164(n))
+        self.assertRaises(
+            dns.exception.SyntaxError,
+            lambda: dns.e164.to_e164(dns.name.empty, origin=None),
+        )
+
     def test_incompatible_relations(self):
         n1 = dns.name.from_text("example")
         n2 = "abc"

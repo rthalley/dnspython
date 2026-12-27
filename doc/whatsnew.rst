@@ -6,6 +6,12 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.e164.from_e164()`` now raises ``dns.exception.SyntaxError`` if the
+  text contains no digits, instead of returning the ENUM origin itself, and
+  ``dns.e164.to_e164()`` raises it for a name with no digit labels, instead
+  of returning a bare ``+``.
+
+
 * ``dns.nameserver.DoTNameserver`` and ``dns.nameserver.DoQNameserver`` now
   use the *source* and *source_port* of a query, e.g. from
   ``dns.resolver.Resolver.resolve()``, instead of ignoring them.
