@@ -160,6 +160,33 @@ bar mx 10 a.
     assert rrsets[1].ttl == 300
 
 
+soa_text = "300 soa a. b. 1 2 3 4 5"
+
+
+@pytest.mark.parametrize(
+    "input, kwargs, names",
+    [
+        (f"example. {soa_text}", {}, ["example."]),
+        (f"a. {soa_text}\nb. {soa_text}", {}, ["a.", "b."]),
+        (
+            "a. b. 1 2 3 4 5",
+            {"name": "example.", "ttl": 300, "rdtype": "soa"},
+            ["example."],
+        ),
+        (f"foo {soa_text}", {"origin": "example."}, ["foo.example."]),
+        (f"foo {soa_text}", {"origin": "example.", "relativize": True}, ["foo"]),
+    ],
+)
+def test_soa_not_at_origin(input, kwargs, names):
+    # The rrsets are not a zone, so an SOA need not be at the origin.
+    expected = [
+        dns.rrset.from_text(name, 300, "in", "soa", "a. b. 1 2 3 4 5") for name in names
+    ]
+    rrsets = read_rrsets(input, **kwargs)
+    assert rrsets == expected
+    assert all(rrset.ttl == 300 for rrset in rrsets)
+
+
 # also weird but legal
 # input5 = '''foo 30 10 a
 # bar 10 20 foo.
