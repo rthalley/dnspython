@@ -306,6 +306,39 @@ www.example. 300 IN {rdtype} {address}
         )
         self.assertEqual(socket.gethostbyname(b"www.example"), "192.0.2.1")
 
+    def test_bytes_service(self):
+        infos = socket.getaddrinfo("www.example", b"http", type=socket.SOCK_STREAM)
+        self.assertEqual(
+            {info[4] for info in infos},
+            {("192.0.2.1", 80), ("2001:db8::1", 80, 0, 0)},
+        )
+        self.assertEqual(
+            infos, socket.getaddrinfo("www.example", "http", type=socket.SOCK_STREAM)
+        )
+        with self.assertRaises(socket.gaierror):
+            socket.getaddrinfo("www.example", b"http", flags=socket.AI_NUMERICSERV)
+        with self.assertRaises(socket.gaierror):
+            socket.getaddrinfo("www.example", b"\xff")
+
+    def test_proto(self):
+        infos = socket.getaddrinfo("www.example", 53, proto=socket.IPPROTO_TCP)
+        self.assertEqual({info[1] for info in infos}, {socket.SOCK_STREAM})
+        self.assertEqual({info[2] for info in infos}, {socket.IPPROTO_TCP})
+        infos = socket.getaddrinfo("www.example", 53, proto=socket.IPPROTO_UDP)
+        self.assertEqual({info[1] for info in infos}, {socket.SOCK_DGRAM})
+        self.assertEqual({info[2] for info in infos}, {socket.IPPROTO_UDP})
+        # A socktype/protocol mismatch, an unsupported protocol, and an
+        # unsupported socktype all raise gaierror, as the system's
+        # getaddrinfo() does, rather than being ignored or raising KeyError.
+        for kwargs in (
+            {"type": socket.SOCK_STREAM, "proto": socket.IPPROTO_UDP},
+            {"type": socket.SOCK_DGRAM, "proto": socket.IPPROTO_TCP},
+            {"proto": socket.IPPROTO_ICMP},
+            {"type": socket.SOCK_RAW},
+        ):
+            with self.assertRaises(socket.gaierror):
+                socket.getaddrinfo("www.example", 53, **kwargs)
+
     def test_non_ascii_bytes_host(self):
         # The system's getaddrinfo() does not know such a name either.
         for host in (b"b\xc3\xbccher.example", b"www\xff.example"):

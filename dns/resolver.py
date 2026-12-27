@@ -1898,19 +1898,36 @@ def _getaddrinfo(
             host = host.decode("ascii")
         except UnicodeDecodeError:
             raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-    # Something needs resolution!
-    try:
-        assert _resolver is not None
-        answers = _resolver.resolve_name(host, family)
-        addrs = answers.addresses_and_families()
-        canonical_name = answers.canonical_name().to_text(True)
-    except NXDOMAIN:
-        raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-    except Exception:
-        # We raise EAI_AGAIN here as the failure may be temporary
-        # (e.g. a timeout) and EAI_SYSTEM isn't defined on Windows.
-        # [Issue #416]
-        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+    # Honor the socktype and protocol, as the system's getaddrinfo() does.
+    # In particular, an unsupported socktype must raise gaierror, not
+    # KeyError from the _protocols_for_socktype lookup below.
+    if type == 0:
+        if proto == 0:
+            socktypes = [socket.SOCK_DGRAM, socket.SOCK_STREAM]
+        elif proto == socket.IPPROTO_TCP:
+            socktypes = [socket.SOCK_STREAM]
+        elif proto == socket.IPPROTO_UDP:
+            socktypes = [socket.SOCK_DGRAM]
+        else:
+            socktypes = []
+    elif type in _protocols_for_socktype and proto in (
+        0,
+        _protocols_for_socktype[type][0],
+    ):
+        socktypes = [type]
+    else:
+        socktypes = []
+    if len(socktypes) == 0:
+        raise socket.gaierror(
+            getattr(socket, "EAI_SOCKTYPE", socket.EAI_FAIL),
+            "ai_socktype not supported",
+        )
+    if isinstance(service, bytes):
+        # The system's getaddrinfo() also accepts a bytes service.
+        try:
+            service = service.decode("ascii")
+        except UnicodeDecodeError:
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
     port = None
     try:
         # Is it a port literal?
@@ -1926,11 +1943,20 @@ def _getaddrinfo(
                 pass
     if port is None:
         raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+    # Something needs resolution!
+    try:
+        assert _resolver is not None
+        answers = _resolver.resolve_name(host, family)
+        addrs = answers.addresses_and_families()
+        canonical_name = answers.canonical_name().to_text(True)
+    except NXDOMAIN:
+        raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+    except Exception:
+        # We raise EAI_AGAIN here as the failure may be temporary
+        # (e.g. a timeout) and EAI_SYSTEM isn't defined on Windows.
+        # [Issue #416]
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
     tuples = []
-    if type == 0:
-        socktypes = [socket.SOCK_DGRAM, socket.SOCK_STREAM]
-    else:
-        socktypes = [type]
     if flags & socket.AI_CANONNAME != 0:
         cname = canonical_name
     else:
