@@ -2,25 +2,70 @@
 #
 # Support for Discovery of Designated Resolvers
 
+import re
 import socket
 import time
 from urllib.parse import urlparse
 
 import dns.asyncbackend
+import dns.exception
 import dns.inet
 import dns.name
 import dns.nameserver
 import dns.query
+import dns.rdataclass
+import dns.rdatatype
 import dns.rdtypes.svcbbase
 
 # The special name of the local resolver when using DDR
 _local_resolver_name = dns.name.from_text("_dns.resolver.arpa")
+
+# The cache key that Resolver.resolve() uses for the DDR SVCB lookup.  A
+# designated resolver is only valid for the nameserver that returned it, so
+# try_ddr() must not serve or keep this lookup in the answer cache (RFC 9462
+# section 4.1).
+_svcb_cache_key = (
+    _local_resolver_name,
+    dns.rdatatype.SVCB,
+    dns.rdataclass.IN,
+)
 
 
 #
 # Processing is split up into I/O independent and I/O dependent parts to
 # make supporting sync and async versions easy.
 #
+
+# RFC 9461 section 5: a dohpath is a URI template (RFC 6570) in relative form,
+# encoded in UTF-8.  These are the ASCII characters that RFC 6570 section 2.1
+# does not allow in a template literal, plus the braces, as any expression left
+# after the "{?dns}" we expand is one we do not know how to expand.
+_bad_dohpath_characters = re.compile(r"""[\x00-\x20"'<>\\^`{|}\x7f-\x9f]""")
+
+
+def _doh_url_from_dohpath(param, host, port):
+    """Return the DoH URL designated by the *param* dohpath, or ``None`` if the
+    parameter is absent or is not a dohpath we can use."""
+    if param is None:
+        return None
+    # The "dns" variable is only understood in its "{?dns}" form.
+    if not param.value.endswith(b"{?dns}"):
+        return None
+    try:
+        path = param.value[:-6].decode()
+    except UnicodeDecodeError:
+        return None
+    if _bad_dohpath_characters.search(path):
+        return None
+    if not path.startswith("/"):
+        path = "/" + path
+    url = f"https://{host}:{port}{path}"
+    # check the URL
+    try:
+        urlparse(url)
+    except ValueError:
+        return None
+    return url
 
 
 class _SVCBInfo:
@@ -32,9 +77,19 @@ class _SVCBInfo:
 
     def ddr_check_certificate(self, cert):
         """Verify that the _SVCBInfo's address is in the cert's subjectAltName (SAN)"""
+        # ssl renders IPv6 SAN entries uncompressed and in upper case (e.g.
+        # 2001:DB8:0:0:0:0:0:1), so compare addresses in binary form, not as text.
+        af = dns.inet.af_for_address(self.bootstrap_address)
+        address = dns.inet.inet_pton(af, self.bootstrap_address)
         for name, value in cert["subjectAltName"]:
-            if name == "IP Address" and value == self.bootstrap_address:
-                return True
+            if name != "IP Address":
+                continue
+            try:
+                if dns.inet.inet_pton(af, value) == address:
+                    return True
+            except dns.exception.SyntaxError:
+                # An address of the other family, or one we cannot parse.
+                pass
         return False
 
     def make_tls_context(self):
@@ -74,12 +129,37 @@ class _SVCBInfo:
             return self.ddr_check_certificate(cert)
 
 
+# The SVCB parameter keys DDR processing actually honors.  A record which
+# declares any other key mandatory is incompatible and must not be used to
+# discover a designated resolver (RFC 9462 section 3, RFC 9460 section 8):
+# keys such as ech, ohttp, and docpath are not implemented here, address
+# hints are ignored in favor of the bootstrap address, and an unknown key
+# cannot be understood at all.
+_supported_mandatory_keys = frozenset(
+    {
+        dns.rdtypes.svcbbase.ParamKey.ALPN,
+        dns.rdtypes.svcbbase.ParamKey.NO_DEFAULT_ALPN,
+        dns.rdtypes.svcbbase.ParamKey.PORT,
+        dns.rdtypes.svcbbase.ParamKey.DOHPATH,
+    }
+)
+
+
 def _extract_nameservers_from_svcb(answer):
     bootstrap_address = answer.nameserver
     if not dns.inet.is_address(bootstrap_address):
         return []
     infos = []
     for rr in answer.rrset.processing_order():
+        if rr.priority == 0:
+            # Any parameters of an AliasMode record must be ignored (RFC 9460
+            # section 2.4.2), so it cannot designate a resolver itself.
+            continue
+        mandatory = rr.params.get(dns.rdtypes.svcbbase.ParamKey.MANDATORY)
+        if mandatory is not None and not set(mandatory.keys).issubset(
+            _supported_mandatory_keys
+        ):
+            continue
         nameservers = []
         param = rr.params.get(dns.rdtypes.svcbbase.ParamKey.ALPN)
         if param is None:
@@ -90,42 +170,31 @@ def _extract_nameservers_from_svcb(answer):
         param = rr.params.get(dns.rdtypes.svcbbase.ParamKey.PORT)
         if param is not None:
             port = param.port
+        # Without a port key, each transport uses its own default port (RFC 9461).
+        doh_port = 443 if port is None else port
+        tls_port = 853 if port is None else port
         # For now we ignore address hints and address resolution and always use the
         # bootstrap address
         if b"h2" in alpns:
-            param = rr.params.get(dns.rdtypes.svcbbase.ParamKey.DOHPATH)
             # A missing or malformed dohpath only rules out the DoH nameserver;
             # any dot/doq resolver advertised by the same record is still valid.
-            if param is not None and param.value.endswith(b"{?dns}"):
-                path = param.value[:-6].decode()
-                if not path.startswith("/"):
-                    path = "/" + path
-                if port is None:
-                    port = 443
-                url = f"https://{host}:{port}{path}"
-                # check the URL
-                try:
-                    urlparse(url)
-                    nameservers.append(
-                        dns.nameserver.DoHNameserver(url, bootstrap_address)
-                    )
-                except Exception:
-                    # continue processing other ALPN types
-                    pass
+            url = _doh_url_from_dohpath(
+                rr.params.get(dns.rdtypes.svcbbase.ParamKey.DOHPATH), host, doh_port
+            )
+            if url is not None:
+                nameservers.append(dns.nameserver.DoHNameserver(url, bootstrap_address))
         if b"dot" in alpns:
-            if port is None:
-                port = 853
             nameservers.append(
-                dns.nameserver.DoTNameserver(bootstrap_address, port, host)
+                dns.nameserver.DoTNameserver(bootstrap_address, tls_port, host)
             )
         if b"doq" in alpns:
-            if port is None:
-                port = 853
             nameservers.append(
-                dns.nameserver.DoQNameserver(bootstrap_address, port, True, host)
+                dns.nameserver.DoQNameserver(bootstrap_address, tls_port, True, host)
             )
         if len(nameservers) > 0:
-            infos.append(_SVCBInfo(bootstrap_address, port, host, nameservers))
+            # The TLS check connects to the first designated resolver's port.
+            check_port = doh_port if nameservers[0].kind() == "DoH" else tls_port
+            infos.append(_SVCBInfo(bootstrap_address, check_port, host, nameservers))
     return infos
 
 
@@ -134,9 +203,14 @@ def _get_nameservers_sync(answer, lifetime):
     answer."""
     nameservers = []
     infos = _extract_nameservers_from_svcb(answer)
-    for info in infos:
+    start = time.time()
+    for i, info in enumerate(infos):
+        remaining = lifetime - (time.time() - start)
+        if remaining <= 0:
+            break
+        share = remaining / (len(infos) - i)
         try:
-            if info.ddr_tls_check_sync(lifetime):
+            if info.ddr_tls_check_sync(share):
                 nameservers.extend(info.nameservers)
         except Exception:
             pass
@@ -148,9 +222,14 @@ async def _get_nameservers_async(answer, lifetime):
     answer."""
     nameservers = []
     infos = _extract_nameservers_from_svcb(answer)
-    for info in infos:
+    start = time.time()
+    for i, info in enumerate(infos):
+        remaining = lifetime - (time.time() - start)
+        if remaining <= 0:
+            break
+        share = remaining / (len(infos) - i)
         try:
-            if await info.ddr_tls_check_async(lifetime):
+            if await info.ddr_tls_check_async(share):
                 nameservers.extend(info.nameservers)
         except Exception:
             pass
