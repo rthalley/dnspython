@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DNS-over-HTTPS queries using HTTP/3 no longer drop what follows a ``;`` in the
+  last segment of the URL's path.
+
 * Passing an ``ssl.SSLContext`` as *verify* to a DNS-over-HTTPS query using HTTP/3,
   or to a DNS-over-QUIC query, now raises ``ValueError``.  The context was ignored
   and the default CAs were trusted instead.

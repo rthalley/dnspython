@@ -261,3 +261,18 @@ def test_ssl_context_rejected():
     dns.asyncbackend.set_default_backend("asyncio")
     with pytest.raises(ValueError, match="SSLContext"):
         asyncio.run(async_https())
+
+
+@pytest.mark.skipif(not have_quic, reason="requires aioquic")
+@pytest.mark.parametrize(
+    "post, expected", [(True, b"/a;b/dns;v=1"), (False, b"/a;b/dns;v=1?dns=AAE")]
+)
+def test_h3_path_with_semicolon(post, expected):
+    # A ";" in the last segment of the path is part of the path.
+    from dns.quic._common import BaseQuicStream
+
+    connection = unittest.mock.Mock()
+    stream = BaseQuicStream(connection, 0)
+    stream.send_h3("https://dns.example/a;b/dns;v=1", b"\x00\x01", post)
+    headers = dict(connection.send_headers.call_args.args[1])
+    assert headers[b":path"] == expected

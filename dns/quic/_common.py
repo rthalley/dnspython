@@ -141,7 +141,7 @@ class BaseQuicStream:
     def send_h3(self, url, datagram, post=True):
         if not self._connection.is_h3():
             raise SyntaxError("cannot send H3 to a non-H3 connection")
-        url_parts = urllib.parse.urlparse(url)
+        url_parts = urllib.parse.urlsplit(url)
         path = url_parts.path.encode()
         if post:
             method = b"POST"
