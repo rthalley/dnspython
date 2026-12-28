@@ -677,6 +677,10 @@ class Zone(dns.transaction.TransactionManager):
             open.
         """
 
+        if style.want_generic and style.origin is None and self.relativize:
+            # Generic rdata needs absolute names on the wire, but keep the
+            # zone's relative owner names in the text.
+            style = style.replace(origin=self.origin, relativize=True)
         # Apply style items we learned from $UNICODE when we loaded the zone (if any).
         if style.want_unicode_directive:
             idna_codec: dns.name.IDNACodec | None = style.idna_codec
