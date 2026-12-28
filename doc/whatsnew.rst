@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Passing an ``ssl.SSLContext`` as *verify* to a DNS-over-HTTPS query using HTTP/3,
+  or to a DNS-over-QUIC query, now raises ``ValueError``.  The context was ignored
+  and the default CAs were trusted instead.
+
 * DNSSEC validation of a large RRset now takes time linear in its size instead of
   quadratic, and does no work for an RRSIG which does not match any key.
 

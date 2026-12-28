@@ -553,8 +553,10 @@ def https(
     :type bootstrap_address: str or ``None``
     :param verify: If ``True``, verify the TLS certificate using default CA
         roots; if ``False``, disable verification; if a ``str`` or an
-        ``os.PathLike``, path to a certificate file or directory.
-    :type verify: bool, str, or os.PathLike
+        ``os.PathLike``, path to a certificate file or directory; if an
+        ``ssl.SSLContext``, the context to use.  A context cannot be used with
+        HTTP/3.
+    :type verify: bool, str, os.PathLike, or ssl.SSLContext
     :param resolver: Resolver to use for hostname resolution in URLs.  If
         ``None``, a new resolver with default configuration is used (not the
         default resolver, to avoid a DoH chicken-and-egg problem).  Only
@@ -567,7 +569,8 @@ def https(
     :type http_version: :py:class:`dns.query.HTTPVersion`
     :rtype: :py:class:`dns.message.Message`
     :raises ValueError: If *where* is a URL which does not use the
-        ``https`` scheme.
+        ``https`` scheme, or if *verify* is an ``ssl.SSLContext`` and HTTP/3 is
+        used.
     :raises dns.exception.TooBig: If the response is longer than
         :py:data:`dns.query.MAX_HTTPS_SIZE` octets.
     """

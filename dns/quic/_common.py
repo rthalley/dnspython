@@ -4,6 +4,7 @@ import base64
 import copy
 import functools
 import socket
+import ssl
 import struct
 import time
 import urllib.parse
@@ -276,6 +277,11 @@ class BaseQuicManager:
         self._tokens = {}
         self._h3 = h3
         if conf is None:
+            if isinstance(verify_mode, ssl.SSLContext):
+                # aioquic does not use the ssl module, and the settings of a
+                # context, e.g. its CAs, cannot be reliably extracted from it.
+                # We must not ignore them as we'd trust the default CAs instead.
+                raise ValueError("verify cannot be an ssl.SSLContext when using QUIC")
             verify_path = dns._file_util.as_filename(verify_mode)
             if verify_path is not None:
                 verify_mode = True
