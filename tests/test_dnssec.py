@@ -17,6 +17,7 @@
 
 import time
 import unittest
+import unittest.mock
 from datetime import datetime, timezone
 from typing import Any, cast
 
@@ -869,6 +870,16 @@ class DNSSECValidatorTestCase(unittest.TestCase):
             )
 
         self.assertRaises(dns.dnssec.ValidationFailure, bad)
+
+    def testNoCandidateKeyDoesNoWork(self):  # type: () -> None
+        # If no key matches the RRSIG, we must not build the data to verify, as
+        # that is expensive for a large RRset.
+        rrsig = abs_soa_rrsig[0]
+        rrsig = rrsig.replace(key_tag=rrsig.key_tag ^ 1)
+        with unittest.mock.patch("dns.dnssec._make_rrsig_signature_data") as make_data:
+            with self.assertRaisesRegex(dns.dnssec.ValidationFailure, "unknown key"):
+                dns.dnssec.validate_rrsig(abs_soa, rrsig, abs_keys, None, when)
+        make_data.assert_not_called()
 
     def testRelativeSignerRSAGood(self):  # type: () -> None
         # The same RRset and RRSIG as abs_soa and abs_soa_rrsig, with every

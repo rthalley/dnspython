@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DNSSEC validation of a large RRset now takes time linear in its size instead of
+  quadratic, and does no work for an RRSIG which does not match any key.
+
 * DNSSEC signing and validation now handle an RRSIG with a relative signer
   correctly.  The origin was appended to it incorrectly, so good signatures failed
   to validate, and a signature by another zone with the same key could validate.
