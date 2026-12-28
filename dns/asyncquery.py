@@ -25,6 +25,7 @@ import socket
 import struct
 import time
 import urllib.parse
+from collections.abc import Callable
 from typing import Any, cast
 
 import dns._file_util
@@ -878,6 +879,7 @@ async def _inbound_xfr(
     timeout: float | None,
     expiration: float | None,
     raise_on_serial_went_backwards: bool,
+    transaction_setup: Callable[[dns.transaction.Transaction], None] | None = None,
 ) -> Any:
     """Given a socket, does the zone transfer."""
     rdtype = query.question[0].rdtype
@@ -893,7 +895,12 @@ async def _inbound_xfr(
         tcpmsg = struct.pack("!H", len(wire)) + wire
         await tcp_sock.sendall(tcpmsg, _timeout(expiration))
     with dns.xfr.Inbound(
-        txn_manager, rdtype, serial, is_udp, raise_on_serial_went_backwards
+        txn_manager,
+        rdtype,
+        serial,
+        is_udp,
+        raise_on_serial_went_backwards,
+        transaction_setup,
     ) as inbound:
         done = False
         first = True
@@ -941,6 +948,7 @@ async def inbound_xfr(
     udp_mode: UDPMode = UDPMode.NEVER,
     backend: dns.asyncbackend.Backend | None = None,
     raise_on_serial_went_backwards: bool = True,
+    transaction_setup: Callable[[dns.transaction.Transaction], None] | None = None,
 ) -> None:
     """Conduct an inbound transfer and apply it via a transaction from the
     txn_manager.
@@ -976,6 +984,7 @@ async def inbound_xfr(
                     timeout,
                     expiration,  # pyright: ignore,
                     raise_on_serial_went_backwards,
+                    transaction_setup,
                 ):
                     pass
                 return
@@ -995,5 +1004,6 @@ async def inbound_xfr(
             timeout,
             expiration,  # pyright: ignore
             raise_on_serial_went_backwards,
+            transaction_setup,
         ):
             pass

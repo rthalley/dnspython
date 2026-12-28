@@ -16,6 +16,7 @@ import dns.flags
 import dns.message
 import dns.opcode
 import dns.query
+import dns.transaction
 import dns.tsigkeyring
 import dns.versioned
 import dns.xfr
@@ -1476,3 +1477,53 @@ def test_async_inbound_xfr_lifetime_bounds_streaming_peer(backend):
             trio.run(run, primary)
         else:
             asyncio.run(run(primary))
+
+
+def test_sync_inbound_xfr_transaction_setup():
+    with _StreamingPrimary(records=200) as primary:
+        zone = dns.versioned.Zone("example")
+        limiter = dns.transaction.TransactionLimiter(100)
+        with pytest.raises(dns.transaction.TooManyChanges):
+            dns.query.inbound_xfr(
+                primary.address[0],
+                zone,
+                port=primary.address[1],
+                lifetime=10,
+                transaction_setup=limiter,
+            )
+        # nothing was committed
+        assert zone.get_rdataset("@", "SOA") is None
+    with _StreamingPrimary(records=200) as primary:
+        zone = dns.versioned.Zone("example")
+        limiter = dns.transaction.TransactionLimiter(1000)
+        dns.query.inbound_xfr(
+            primary.address[0],
+            zone,
+            port=primary.address[1],
+            lifetime=10,
+            transaction_setup=limiter,
+        )
+        assert zone.get_rdataset("n199", "A") is not None
+        assert limiter.changes == 201
+
+
+def test_asyncio_inbound_xfr_transaction_setup():
+    dns.asyncbackend.set_default_backend("asyncio")
+
+    async def run(primary, limit):
+        zone = dns.versioned.Zone("example")
+        await dns.asyncquery.inbound_xfr(
+            primary.address[0],
+            zone,
+            port=primary.address[1],
+            lifetime=10,
+            transaction_setup=dns.transaction.TransactionLimiter(limit),
+        )
+        return zone
+
+    with _StreamingPrimary(records=200) as primary:
+        with pytest.raises(dns.transaction.TooManyChanges):
+            asyncio.run(run(primary, 100))
+    with _StreamingPrimary(records=200) as primary:
+        zone = asyncio.run(run(primary, 1000))
+        assert zone.get_rdataset("n199", "A") is not None

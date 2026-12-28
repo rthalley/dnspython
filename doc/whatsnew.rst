@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.query.inbound_xfr()`` and ``dns.asyncquery.inbound_xfr()`` have a new
+  *transaction_setup* parameter, e.g. to limit the number of changes with a
+  ``dns.transaction.TransactionLimiter``.
+
 * ``dns.query.inbound_xfr()``, ``dns.query.xfr()``, and ``dns.query.receive_udp()``
   now time out even if the peer keeps sending data.  Previously the expiration was
   only checked when there was nothing to read.

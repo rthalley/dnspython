@@ -1602,6 +1602,7 @@ def _inbound_xfr(
     timeout: float | None,
     expiration: float | None,
     raise_on_serial_went_backwards: bool,
+    transaction_setup: Callable[[dns.transaction.Transaction], None] | None = None,
 ) -> Any:
     """Given a socket, does the zone transfer."""
     rdtype = query.question[0].rdtype
@@ -1615,7 +1616,12 @@ def _inbound_xfr(
         tcpmsg = struct.pack("!H", len(wire)) + wire
         _net_write(s, tcpmsg, expiration)
     with dns.xfr.Inbound(
-        txn_manager, rdtype, serial, is_udp, raise_on_serial_went_backwards
+        txn_manager,
+        rdtype,
+        serial,
+        is_udp,
+        raise_on_serial_went_backwards,
+        transaction_setup,
     ) as inbound:
         done = False
         first = True
@@ -1780,6 +1786,7 @@ def inbound_xfr(
     source_port: int = 0,
     udp_mode: UDPMode = UDPMode.NEVER,
     raise_on_serial_went_backwards: bool = True,
+    transaction_setup: Callable[[dns.transaction.Transaction], None] | None = None,
 ) -> None:
     """Conduct an inbound transfer and apply it via a transaction from the
     txn_manager.
@@ -1813,6 +1820,15 @@ def inbound_xfr(
     :param raise_on_serial_went_backwards: If ``True`` and the IXFR response
         has older SOA serial than queried, raise exception.
     :type raise_on_serial_went_backwards: bool
+    :param transaction_setup: If not ``None``, it is called with the just-created
+        write transaction.  This lets the caller alter the transaction's
+        configuration before it is used, for example adding checking policies.
+        By default there is no limit on the size of a transfer, so if the
+        server is not trusted, set *lifetime* and pass a new
+        :py:class:`dns.transaction.TransactionLimiter` here.  Note that it limits
+        the number of changes, not records, and that adding an rdataset is one
+        change however many records it has.
+    :type transaction_setup: ``None`` or ``Callable[[dns.transaction.Transaction], None]``.
     """
     if query is None:
         query, serial = dns.xfr.make_query(txn_manager)
@@ -1836,6 +1852,7 @@ def inbound_xfr(
                     timeout,
                     expiration,
                     raise_on_serial_went_backwards,
+                    transaction_setup,
                 ):
                     pass
                 return
@@ -1853,5 +1870,6 @@ def inbound_xfr(
             timeout,
             expiration,
             raise_on_serial_went_backwards,
+            transaction_setup,
         ):
             pass
