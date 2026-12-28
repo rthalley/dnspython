@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DNSSEC signing and validation now handle an RRSIG with a relative signer
+  correctly.  The origin was appended to it incorrectly, so good signatures failed
+  to validate, and a signature by another zone with the same key could validate.
+
 * DDR processing now ignores a DoH resolver whose SVCB target name or ``dohpath``
   could change the meaning of the URL made from them, and any SVCB record with a
   port of 0.

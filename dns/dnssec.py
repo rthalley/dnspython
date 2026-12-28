@@ -614,10 +614,10 @@ def _make_rrsig_signature_data(
     rrname, rdataset = _get_rrname_rdataset(rrset)
 
     data = b""
-    wire = rrsig.to_wire(origin=signer)
+    wire = rrsig.to_wire(origin=origin)
     assert wire is not None  # for mypy
     data += wire[:18]
-    data += rrsig.signer.to_digestable(signer)
+    data += signer.to_digestable()
 
     # Derelativize the name before considering labels.
     if not rrname.is_absolute():
