@@ -265,14 +265,38 @@ def test_ssl_context_rejected():
 
 @pytest.mark.skipif(not have_quic, reason="requires aioquic")
 @pytest.mark.parametrize(
-    "post, expected", [(True, b"/a;b/dns;v=1"), (False, b"/a;b/dns;v=1?dns=AAE")]
+    "path, post, expected",
+    [
+        # A ";" in the last segment of the path is part of the path.
+        ("/a;b/dns;v=1", True, b"/a;b/dns;v=1"),
+        ("/a;b/dns;v=1", False, b"/a;b/dns;v=1?dns=AAE"),
+        # An empty path is sent as "/".
+        ("", True, b"/"),
+        ("", False, b"/?dns=AAE"),
+    ],
 )
-def test_h3_path_with_semicolon(post, expected):
-    # A ";" in the last segment of the path is part of the path.
+def test_h3_path(path, post, expected):
     from dns.quic._common import BaseQuicStream
 
     connection = unittest.mock.Mock()
     stream = BaseQuicStream(connection, 0)
-    stream.send_h3("https://dns.example/a;b/dns;v=1", b"\x00\x01", post)
+    stream.send_h3(f"https://dns.example{path}", b"\x00\x01", post)
     headers = dict(connection.send_headers.call_args.args[1])
     assert headers[b":path"] == expected
+
+
+@pytest.mark.skipif(not have_quic, reason="requires aioquic")
+@pytest.mark.parametrize("post", [True, False])
+def test_h3_url_with_query_rejected(post):
+    q = dns.message.make_query("www.example.", "A")
+    url = "https://127.0.0.1/dns-query?key=abc"
+    h3 = dns.query.HTTPVersion.H3
+    with pytest.raises(ValueError, match="has a query"):
+        dns.query.https(q, url, post=post, http_version=h3)
+
+    async def async_https():
+        await dns.asyncquery.https(q, url, post=post, http_version=h3)
+
+    dns.asyncbackend.set_default_backend("asyncio")
+    with pytest.raises(ValueError, match="has a query"):
+        asyncio.run(async_https())

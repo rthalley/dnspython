@@ -142,7 +142,8 @@ class BaseQuicStream:
         if not self._connection.is_h3():
             raise SyntaxError("cannot send H3 to a non-H3 connection")
         url_parts = urllib.parse.urlsplit(url)
-        path = url_parts.path.encode()
+        # RFC 9114 section 4.3.1: the path must not be empty.
+        path = (url_parts.path or "/").encode()
         if post:
             method = b"POST"
         else:

@@ -445,6 +445,12 @@ def _validate_https_url(url: str) -> None:
         raise ValueError(f"{url} is not a valid https URL")
 
 
+def _validate_http3_url(url: str) -> None:
+    """Raise ValueError if *url* has a query, as our HTTP/3 code does not send it."""
+    if urllib.parse.urlsplit(url).query:
+        raise ValueError(f"{url} has a query, which is not supported with HTTP/3")
+
+
 def _read_https_content(response: Any, max_size: int = MAX_HTTPS_SIZE) -> bytes:
     """Read the content of a streamed httpx2 response, raising
     ``dns.exception.TooBig`` if it is longer than *max_size* octets.
@@ -569,8 +575,8 @@ def https(
     :type http_version: :py:class:`dns.query.HTTPVersion`
     :rtype: :py:class:`dns.message.Message`
     :raises ValueError: If *where* is a URL which does not use the
-        ``https`` scheme, or if *verify* is an ``ssl.SSLContext`` and HTTP/3 is
-        used.
+        ``https`` scheme, or if HTTP/3 is used and the URL has a query or
+        *verify* is an ``ssl.SSLContext``.
     :raises dns.exception.TooBig: If the response is longer than
         :py:data:`dns.query.MAX_HTTPS_SIZE` octets.
     """
@@ -760,6 +766,7 @@ def _http3(
     if not dns.quic.have_quic:
         raise NoDOH("DNS-over-HTTP3 is not available.")  # pragma: no cover
 
+    _validate_http3_url(url)
     url_parts = urllib.parse.urlparse(url)
     hostname = url_parts.hostname
     assert hostname is not None

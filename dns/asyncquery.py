@@ -53,6 +53,7 @@ from dns.query import (
     _http_age,
     _matches_destination,
     _remaining,
+    _validate_http3_url,
     _validate_https_url,
     have_doh,
     make_ssl_context,
@@ -749,6 +750,7 @@ async def _http3(
     if not dns.quic.have_quic:
         raise NoDOH("DNS-over-HTTP3 is not available.")  # pragma: no cover
 
+    _validate_http3_url(url)
     url_parts = urllib.parse.urlparse(url)
     hostname = url_parts.hostname
     assert hostname is not None

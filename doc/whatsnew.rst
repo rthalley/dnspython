@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* A DNS-over-HTTPS query using HTTP/3 now raises ``ValueError`` if the URL has a
+  query string, which was silently dropped, and requests ``/`` if the URL has no
+  path.
+
 * DNS-over-HTTPS queries using HTTP/3 no longer drop what follows a ``;`` in the
   last segment of the URL's path.
 
