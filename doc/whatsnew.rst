@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* DDR processing now ignores a DoH resolver whose SVCB target name or ``dohpath``
+  could change the meaning of the URL made from them, and any SVCB record with a
+  port of 0.
+
 * ``dns.nameserver.DoTNameserver`` and ``dns.nameserver.DoQNameserver`` now
   use the *source* and *source_port* of a query, e.g. from
   ``dns.resolver.Resolver.resolve()``, instead of ignoring them.
