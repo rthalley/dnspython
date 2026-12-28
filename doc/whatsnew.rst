@@ -6,6 +6,10 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.query.inbound_xfr()``, ``dns.query.xfr()``, and ``dns.query.receive_udp()``
+  now time out even if the peer keeps sending data.  Previously the expiration was
+  only checked when there was nothing to read.
+
 * A DNS-over-HTTPS query using HTTP/3 now raises ``ValueError`` if the URL has a
   query string, which was silently dropped, and requests ``/`` if the URL has no
   path.

@@ -922,7 +922,14 @@ def receive_udp(
     """
 
     wire = b""
+    first = True
     while True:
+        if not first:
+            # _udp_recv() only looks at the expiration when the socket would
+            # block, so a sender that keeps us supplied with datagrams we
+            # discard must not be able to keep us here past the deadline.
+            _remaining(expiration)
+        first = False
         wire, from_address = _udp_recv(sock, 65535, expiration)
         if not _matches_destination(
             sock.family, from_address, destination, ignore_unexpected
@@ -1614,6 +1621,10 @@ def _inbound_xfr(
         first = True
         tsig_ctx = None
         while not done:
+            # The socket helpers only look at the expiration when they would
+            # block, so the lifetime has to be checked here or a peer that
+            # keeps the messages coming is never timed out.
+            _remaining(expiration)
             _, mexpiration = _compute_times(timeout)
             if mexpiration is None or (
                 expiration is not None and mexpiration > expiration
