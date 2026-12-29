@@ -147,12 +147,22 @@ def test_svcb_dohpath_used():
         # Not encoded in UTF-8 (RFC 9461 section 5).
         "/dns-query\\255{?dns}",
         # Characters RFC 6570 section 2.1 does not allow in a template literal.
+        "/dns'query{?dns}",
+        "/dns-query\\194\\133{?dns}",
         "/dns query{?dns}",
         "/dns-query\\010{?dns}",
         "/dns-query\\127{?dns}",
         "/dns<query>{?dns}",
+        # Characters RFC 3986 section 3.3 does not allow in a path.
+        "/dns[query]{?dns}",
+        # Not a valid percent-encoding.
+        "/dns%query{?dns}",
+        "/dns-query%2{?dns}",
         # An expression we do not know how to expand.
         "/{version}/dns-query{?dns}",
+        # "{?dns}" would not start the query.
+        "/dns-query#frag{?dns}",
+        "/dns-query?extra=1{?dns}",
         # No "dns" variable at all.
         "/dns-query",
     ],
@@ -165,12 +175,48 @@ def test_svcb_unusable_dohpath_ignored(dohpath):
     assert _svcb_nameserver_kinds(svcb) == ["DoT"]
 
 
-def test_svcb_unparsable_doh_url_ignored():
-    # A target name holding a "[" makes urlparse() reject the DoH URL, which
-    # again only rules out the DoH nameserver.
-    svcb = '1 \\[r.example.net. alpn="h2,dot" dohpath="/dns-query{?dns}"'
+@pytest.mark.parametrize(
+    "target",
+    [
+        "\\[r.example.net.",
+        "r.example.net:8443#.",
+        "r.example.net/evil#.",
+        "r.example.net?evil.",
+        "token\\@r.example.net.",
+        "r%2eexample.net.",
+        "r\\.example.net.",
+        "r\\010.example.net.",
+        ".",
+    ],
+)
+def test_svcb_target_not_usable_as_url_host_ignored(target):
+    # A target name which is not a plain host name could change the meaning of
+    # the DoH URL, which again only rules out the DoH nameserver.
+    svcb = f'1 {target} alpn="h2,dot" dohpath="/dns-query{{?dns}}"'
     assert _svcb_doh_url(svcb) is None
     assert _svcb_nameserver_kinds(svcb) == ["DoT"]
+
+
+@pytest.mark.parametrize(
+    "dohpath, path",
+    [
+        ("/dns;v=1", "/dns;v=1"),
+        ("/A-z_0.9~/!$&()*+,=:@", "/A-z_0.9~/!$&()*+,=:@"),
+        # Existing escapes are not encoded again.
+        ("/dns%20query%2f", "/dns%20query%2f"),
+        # Characters which are not ASCII are percent-encoded.
+        ("/caf\\195\\169", "/caf%C3%A9"),
+        ("", "/"),
+    ],
+)
+def test_svcb_dohpath_characters(dohpath, path):
+    svcb = f'1 r_1.example.net. alpn="h2" dohpath="{dohpath}{{?dns}}"'
+    assert _svcb_doh_url(svcb) == f"https://r_1.example.net:443{path}"
+
+
+def test_svcb_port_zero_ignored():
+    svcb = '1 r.example.net. alpn="h2,dot,doq" port=0 dohpath="/dns-query{?dns}"'
+    assert _svcb_nameserver_kinds(svcb) == []
 
 
 def _ddr_check_certificate(bootstrap_address, san_ip):

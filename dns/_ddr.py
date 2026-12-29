@@ -5,7 +5,7 @@
 import re
 import socket
 import time
-from urllib.parse import urlparse
+import urllib.parse
 
 import dns.asyncbackend
 import dns.exception
@@ -37,16 +37,26 @@ _svcb_cache_key = (
 #
 
 # RFC 9461 section 5: a dohpath is a URI template (RFC 6570) in relative form,
-# encoded in UTF-8.  These are the ASCII characters that RFC 6570 section 2.1
-# does not allow in a template literal, plus the braces, as any expression left
-# after the "{?dns}" we expand is one we do not know how to expand.
-_bad_dohpath_characters = re.compile(r"""[\x00-\x20"'<>\\^`{|}\x7f-\x9f]""")
+# encoded in UTF-8.  What precedes the "{?dns}" we expand must be a URI path (RFC
+# 3986 section 3.3) made of characters allowed in a template literal (RFC 6570
+# section 2.1), which excludes "'".  Characters which are not ASCII are allowed in
+# a literal, and are percent-encoded when it is expanded.
+_dohpath_safe = "/:@!$&()*+,;=-._~"
+_dohpath_path = re.compile(
+    rf"(?:[A-Za-z0-9{re.escape(_dohpath_safe)}\xa0-\U0010ffff]|%[0-9A-Fa-f]{{2}})*"
+)
+
+# A DNS name may contain any octet, but the SVCB TargetName is only usable as the
+# host of a URL if it cannot be mistaken for any other part of the URL.
+_doh_host = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
 
 
 def _doh_url_from_dohpath(param, host, port):
     """Return the DoH URL designated by the *param* dohpath, or ``None`` if the
     parameter is absent or is not a dohpath we can use."""
     if param is None:
+        return None
+    if not _doh_host.fullmatch(host):
         return None
     # The "dns" variable is only understood in its "{?dns}" form.
     if not param.value.endswith(b"{?dns}"):
@@ -55,17 +65,13 @@ def _doh_url_from_dohpath(param, host, port):
         path = param.value[:-6].decode()
     except UnicodeDecodeError:
         return None
-    if _bad_dohpath_characters.search(path):
+    if not _dohpath_path.fullmatch(path):
         return None
     if not path.startswith("/"):
         path = "/" + path
-    url = f"https://{host}:{port}{path}"
-    # check the URL
-    try:
-        urlparse(url)
-    except ValueError:
-        return None
-    return url
+    # Any "%" is part of a valid escape, so it must be kept as is.
+    path = urllib.parse.quote(path, safe=_dohpath_safe + "%")
+    return f"https://{host}:{port}{path}"
 
 
 class _SVCBInfo:
@@ -170,6 +176,9 @@ def _extract_nameservers_from_svcb(answer):
         param = rr.params.get(dns.rdtypes.svcbbase.ParamKey.PORT)
         if param is not None:
             port = param.port
+            if port == 0:
+                # Nothing can be reached at port 0.
+                continue
         # Without a port key, each transport uses its own default port (RFC 9461).
         doh_port = 443 if port is None else port
         tls_port = 853 if port is None else port

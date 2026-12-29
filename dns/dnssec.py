@@ -366,7 +366,7 @@ def _validate_rrsig(
         raise ValidationFailure("RRSIG does not cover the RRset")
 
     candidate_keys = _find_candidate_keys(keys, rrsig)
-    if candidate_keys is None:
+    if not candidate_keys:
         raise ValidationFailure("unknown key")
 
     if now is None:
@@ -613,11 +613,11 @@ def _make_rrsig_signature_data(
     # rdataset) tuple as well as a proper rrset
     rrname, rdataset = _get_rrname_rdataset(rrset)
 
-    data = b""
-    wire = rrsig.to_wire(origin=signer)
+    wire = rrsig.to_wire(origin=origin)
     assert wire is not None  # for mypy
-    data += wire[:18]
-    data += rrsig.signer.to_digestable(signer)
+    # We collect the parts in a list as repeatedly extending a bytes object takes
+    # quadratic time, and the RRset may be large and from an untrusted source.
+    parts = [wire[:18], signer.to_digestable()]
 
     # Derelativize the name before considering labels.
     if not rrname.is_absolute():
@@ -644,13 +644,10 @@ def _make_rrsig_signature_data(
     rrfixed = struct.pack("!HHI", rdataset.rdtype, rdataset.rdclass, rrsig.original_ttl)
     rdatas = [rdata.to_digestable(origin) for rdata in rdataset]
     for rdata in sorted(rdatas):
-        data += rrnamebuf
-        data += rrfixed
         rrlen = struct.pack("!H", len(rdata))
-        data += rrlen
-        data += rdata
+        parts.extend((rrnamebuf, rrfixed, rrlen, rdata))
 
-    return data
+    return b"".join(parts)
 
 
 def _make_dnskey(

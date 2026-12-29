@@ -4,6 +4,7 @@ import base64
 import copy
 import functools
 import socket
+import ssl
 import struct
 import time
 import urllib.parse
@@ -140,8 +141,9 @@ class BaseQuicStream:
     def send_h3(self, url, datagram, post=True):
         if not self._connection.is_h3():
             raise SyntaxError("cannot send H3 to a non-H3 connection")
-        url_parts = urllib.parse.urlparse(url)
-        path = url_parts.path.encode()
+        url_parts = urllib.parse.urlsplit(url)
+        # RFC 9114 section 4.3.1: the path must not be empty.
+        path = (url_parts.path or "/").encode()
         if post:
             method = b"POST"
         else:
@@ -276,6 +278,11 @@ class BaseQuicManager:
         self._tokens = {}
         self._h3 = h3
         if conf is None:
+            if isinstance(verify_mode, ssl.SSLContext):
+                # aioquic does not use the ssl module, and the settings of a
+                # context, e.g. its CAs, cannot be reliably extracted from it.
+                # We must not ignore them as we'd trust the default CAs instead.
+                raise ValueError("verify cannot be an ssl.SSLContext when using QUIC")
             verify_path = dns._file_util.as_filename(verify_mode)
             if verify_path is not None:
                 verify_mode = True

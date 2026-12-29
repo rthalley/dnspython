@@ -183,6 +183,9 @@ Additional Transport RFCs
 `RFC 8484 <https://tools.ietf.org/html/rfc8484>`_
     DNS Queries over HTTPS (DoH).
 
+`RFC 9114 <https://tools.ietf.org/html/rfc9114>`_
+    HTTP/3.
+
 `RFC 9250 <https://tools.ietf.org/html/rfc9250>`_
     DNS over Dedicated QUIC Connections.
 

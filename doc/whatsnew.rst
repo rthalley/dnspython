@@ -1,7 +1,7 @@
 .. _whatsnew:
 
 What's New in dnspython
-=======================
+================
 
 2.10.0 (in development)
 -----------------------
@@ -11,6 +11,36 @@ What's New in dnspython
   argument and accepts a *service* given as ``bytes``, as the system's
   ``getaddrinfo()`` does.  An unsupported socktype or protocol now raises
   ``socket.gaierror`` instead of being ignored or raising ``KeyError``.
+
+* ``dns.query.inbound_xfr()`` and ``dns.asyncquery.inbound_xfr()`` have a new
+  *transaction_setup* parameter, e.g. to limit the number of changes with a
+  ``dns.transaction.TransactionLimiter``.
+
+* ``dns.query.inbound_xfr()``, ``dns.query.xfr()``, and ``dns.query.receive_udp()``
+  now time out even if the peer keeps sending data.  Previously the expiration was
+  only checked when there was nothing to read.
+
+* A DNS-over-HTTPS query using HTTP/3 now raises ``ValueError`` if the URL has a
+  query string, which was silently dropped, and requests ``/`` if the URL has no
+  path.
+
+* DNS-over-HTTPS queries using HTTP/3 no longer drop what follows a ``;`` in the
+  last segment of the URL's path.
+
+* Passing an ``ssl.SSLContext`` as *verify* to a DNS-over-HTTPS query using HTTP/3,
+  or to a DNS-over-QUIC query, now raises ``ValueError``.  The context was ignored
+  and the default CAs were trusted instead.
+
+* DNSSEC validation of a large RRset now takes time linear in its size instead of
+  quadratic, and does no work for an RRSIG which does not match any key.
+
+* DNSSEC signing and validation now handle an RRSIG with a relative signer
+  correctly.  The origin was appended to it incorrectly, so good signatures failed
+  to validate, and a signature by another zone with the same key could validate.
+
+* DDR processing now ignores a DoH resolver whose SVCB target name or ``dohpath``
+  could change the meaning of the URL made from them, and any SVCB record with a
+  port of 0.
 
 * ``dns.nameserver.DoTNameserver`` and ``dns.nameserver.DoQNameserver`` now
   use the *source* and *source_port* of a query, e.g. from

@@ -2,16 +2,21 @@
 
 import asyncio
 import socket
+import struct
 import sys
+import threading
+import time
 
 import pytest
 
 import dns.asyncbackend
 import dns.asyncquery
+import dns.exception
 import dns.flags
 import dns.message
 import dns.opcode
 import dns.query
+import dns.transaction
 import dns.tsigkeyring
 import dns.versioned
 import dns.xfr
@@ -1349,3 +1354,176 @@ def test_asyncio_inbound_xfr_empty_question():
                 await dns.asyncquery.inbound_xfr(where, zone, port=port)
 
     asyncio.run(run())
+
+
+class _StreamingPrimary:
+    """A plain TCP server which answers one AXFR for "example."
+
+    If *records* is ``None`` it streams answer messages without ever sending
+    the closing SOA, as fast as the client reads them, until *duration* seconds
+    have passed; then it closes the connection.  Otherwise it sends *records*
+    A records and ends the transfer properly.
+    """
+
+    def __init__(self, records=None, duration=3.0):
+        self.records = records
+        self.duration = duration
+        self.origin = dns.name.from_text("example")
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.address = self.listener.getsockname()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.listener.close()
+        self.thread.join(self.duration + 5)
+
+    def _message(self, id, text):
+        r = dns.message.from_text(text, one_rr_per_rrset=True, origin=self.origin)
+        r.id = id
+        wire = r.to_wire(origin=self.origin)
+        return struct.pack("!H", len(wire)) + wire
+
+    def _read_exactly(self, conn, count):
+        data = b""
+        while len(data) < count:
+            chunk = conn.recv(count - len(data))
+            if chunk == b"":
+                raise EOFError
+            data += chunk
+        return data
+
+    def _run(self):
+        try:
+            conn, _ = self.listener.accept()
+        except OSError:
+            return
+        soa = "@ 300 IN SOA ns hostmaster 1 7200 900 1209600 86400\n"
+        header = "id 1\nopcode QUERY\nrcode NOERROR\nflags AA QR\n"
+        with conn:
+            try:
+                (l,) = struct.unpack("!H", self._read_exactly(conn, 2))
+                q = dns.message.from_wire(self._read_exactly(conn, l))
+                first = self._message(
+                    q.id,
+                    header + ";QUESTION\nexample. IN AXFR\n;ANSWER\n" + soa,
+                )
+                conn.sendall(first)
+                if self.records is None:
+                    more = self._message(
+                        q.id, header + ";ANSWER\nfiller 300 IN A 10.0.0.1\n"
+                    )
+                    # Send many messages per call so that the client always
+                    # has data waiting and its reads never block.
+                    more = more * 4096
+                    deadline = time.time() + self.duration
+                    while time.time() < deadline:
+                        conn.sendall(more)
+                else:
+                    rrs = "".join(
+                        f"n{i} 300 IN A 10.0.0.1\n" for i in range(self.records)
+                    )
+                    conn.sendall(self._message(q.id, header + ";ANSWER\n" + rrs + soa))
+            except (OSError, EOFError):
+                pass
+
+
+def test_sync_inbound_xfr_lifetime_bounds_streaming_peer():
+    # The peer never makes the socket block, so the expiration checks in the
+    # socket helpers never run; the lifetime must still end the transfer.
+    with _StreamingPrimary() as primary:
+        zone = dns.versioned.Zone("example")
+        start = time.time()
+        with pytest.raises(dns.exception.Timeout):
+            dns.query.inbound_xfr(
+                primary.address[0], zone, port=primary.address[1], lifetime=0.5
+            )
+        assert time.time() - start < 2.0
+
+
+def test_sync_xfr_lifetime_bounds_streaming_peer():
+    with _StreamingPrimary() as primary:
+        start = time.time()
+        with pytest.raises(dns.exception.Timeout):
+            for _ in dns.query.xfr(
+                primary.address[0], "example", port=primary.address[1], lifetime=0.5
+            ):
+                pass
+        assert time.time() - start < 2.0
+
+
+@pytest.mark.parametrize("backend", ["asyncio", "trio"])
+def test_async_inbound_xfr_lifetime_bounds_streaming_peer(backend):
+    if backend == "trio":
+        trio = pytest.importorskip("trio")
+    dns.asyncbackend.set_default_backend(backend)
+
+    async def run(primary):
+        zone = dns.versioned.Zone("example")
+        start = time.time()
+        with pytest.raises(dns.exception.Timeout):
+            await dns.asyncquery.inbound_xfr(
+                primary.address[0], zone, port=primary.address[1], lifetime=0.5
+            )
+        assert time.time() - start < 2.0
+
+    with _StreamingPrimary() as primary:
+        if backend == "trio":
+            trio.run(run, primary)
+        else:
+            asyncio.run(run(primary))
+
+
+def test_sync_inbound_xfr_transaction_setup():
+    with _StreamingPrimary(records=200) as primary:
+        zone = dns.versioned.Zone("example")
+        limiter = dns.transaction.TransactionLimiter(100)
+        with pytest.raises(dns.transaction.TooManyChanges):
+            dns.query.inbound_xfr(
+                primary.address[0],
+                zone,
+                port=primary.address[1],
+                lifetime=10,
+                transaction_setup=limiter,
+            )
+        # nothing was committed
+        assert zone.get_rdataset("@", "SOA") is None
+    with _StreamingPrimary(records=200) as primary:
+        zone = dns.versioned.Zone("example")
+        limiter = dns.transaction.TransactionLimiter(1000)
+        dns.query.inbound_xfr(
+            primary.address[0],
+            zone,
+            port=primary.address[1],
+            lifetime=10,
+            transaction_setup=limiter,
+        )
+        assert zone.get_rdataset("n199", "A") is not None
+        assert limiter.changes == 201
+
+
+def test_asyncio_inbound_xfr_transaction_setup():
+    dns.asyncbackend.set_default_backend("asyncio")
+
+    async def run(primary, limit):
+        zone = dns.versioned.Zone("example")
+        await dns.asyncquery.inbound_xfr(
+            primary.address[0],
+            zone,
+            port=primary.address[1],
+            lifetime=10,
+            transaction_setup=dns.transaction.TransactionLimiter(limit),
+        )
+        return zone
+
+    with _StreamingPrimary(records=200) as primary:
+        with pytest.raises(dns.transaction.TooManyChanges):
+            asyncio.run(run(primary, 100))
+    with _StreamingPrimary(records=200) as primary:
+        zone = asyncio.run(run(primary, 1000))
+        assert zone.get_rdataset("n199", "A") is not None

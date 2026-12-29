@@ -445,6 +445,12 @@ def _validate_https_url(url: str) -> None:
         raise ValueError(f"{url} is not a valid https URL")
 
 
+def _validate_http3_url(url: str) -> None:
+    """Raise ValueError if *url* has a query, as our HTTP/3 code does not send it."""
+    if urllib.parse.urlsplit(url).query:
+        raise ValueError(f"{url} has a query, which is not supported with HTTP/3")
+
+
 def _read_https_content(response: Any, max_size: int = MAX_HTTPS_SIZE) -> bytes:
     """Read the content of a streamed httpx2 response, raising
     ``dns.exception.TooBig`` if it is longer than *max_size* octets.
@@ -553,8 +559,10 @@ def https(
     :type bootstrap_address: str or ``None``
     :param verify: If ``True``, verify the TLS certificate using default CA
         roots; if ``False``, disable verification; if a ``str`` or an
-        ``os.PathLike``, path to a certificate file or directory.
-    :type verify: bool, str, or os.PathLike
+        ``os.PathLike``, path to a certificate file or directory; if an
+        ``ssl.SSLContext``, the context to use.  A context cannot be used with
+        HTTP/3.
+    :type verify: bool, str, os.PathLike, or ssl.SSLContext
     :param resolver: Resolver to use for hostname resolution in URLs.  If
         ``None``, a new resolver with default configuration is used (not the
         default resolver, to avoid a DoH chicken-and-egg problem).  Only
@@ -567,7 +575,8 @@ def https(
     :type http_version: :py:class:`dns.query.HTTPVersion`
     :rtype: :py:class:`dns.message.Message`
     :raises ValueError: If *where* is a URL which does not use the
-        ``https`` scheme.
+        ``https`` scheme, or if HTTP/3 is used and the URL has a query or
+        *verify* is an ``ssl.SSLContext``.
     :raises dns.exception.TooBig: If the response is longer than
         :py:data:`dns.query.MAX_HTTPS_SIZE` octets.
     """
@@ -757,6 +766,7 @@ def _http3(
     if not dns.quic.have_quic:
         raise NoDOH("DNS-over-HTTP3 is not available.")  # pragma: no cover
 
+    _validate_http3_url(url)
     url_parts = urllib.parse.urlparse(url)
     hostname = url_parts.hostname
     assert hostname is not None
@@ -912,7 +922,14 @@ def receive_udp(
     """
 
     wire = b""
+    first = True
     while True:
+        if not first:
+            # _udp_recv() only looks at the expiration when the socket would
+            # block, so a sender that keeps us supplied with datagrams we
+            # discard must not be able to keep us here past the deadline.
+            _remaining(expiration)
+        first = False
         wire, from_address = _udp_recv(sock, 65535, expiration)
         if not _matches_destination(
             sock.family, from_address, destination, ignore_unexpected
@@ -1585,6 +1602,7 @@ def _inbound_xfr(
     timeout: float | None,
     expiration: float | None,
     raise_on_serial_went_backwards: bool,
+    transaction_setup: Callable[[dns.transaction.Transaction], None] | None = None,
 ) -> Any:
     """Given a socket, does the zone transfer."""
     rdtype = query.question[0].rdtype
@@ -1598,12 +1616,21 @@ def _inbound_xfr(
         tcpmsg = struct.pack("!H", len(wire)) + wire
         _net_write(s, tcpmsg, expiration)
     with dns.xfr.Inbound(
-        txn_manager, rdtype, serial, is_udp, raise_on_serial_went_backwards
+        txn_manager,
+        rdtype,
+        serial,
+        is_udp,
+        raise_on_serial_went_backwards,
+        transaction_setup,
     ) as inbound:
         done = False
         first = True
         tsig_ctx = None
         while not done:
+            # The socket helpers only look at the expiration when they would
+            # block, so the lifetime has to be checked here or a peer that
+            # keeps the messages coming is never timed out.
+            _remaining(expiration)
             _, mexpiration = _compute_times(timeout)
             if mexpiration is None or (
                 expiration is not None and mexpiration > expiration
@@ -1759,6 +1786,7 @@ def inbound_xfr(
     source_port: int = 0,
     udp_mode: UDPMode = UDPMode.NEVER,
     raise_on_serial_went_backwards: bool = True,
+    transaction_setup: Callable[[dns.transaction.Transaction], None] | None = None,
 ) -> None:
     """Conduct an inbound transfer and apply it via a transaction from the
     txn_manager.
@@ -1792,6 +1820,15 @@ def inbound_xfr(
     :param raise_on_serial_went_backwards: If ``True`` and the IXFR response
         has older SOA serial than queried, raise exception.
     :type raise_on_serial_went_backwards: bool
+    :param transaction_setup: If not ``None``, it is called with the just-created
+        write transaction.  This lets the caller alter the transaction's
+        configuration before it is used, for example adding checking policies.
+        By default there is no limit on the size of a transfer, so if the
+        server is not trusted, set *lifetime* and pass a new
+        :py:class:`dns.transaction.TransactionLimiter` here.  Note that it limits
+        the number of changes, not records, and that adding an rdataset is one
+        change however many records it has.
+    :type transaction_setup: ``None`` or ``Callable[[dns.transaction.Transaction], None]``.
     """
     if query is None:
         query, serial = dns.xfr.make_query(txn_manager)
@@ -1815,6 +1852,7 @@ def inbound_xfr(
                     timeout,
                     expiration,
                     raise_on_serial_went_backwards,
+                    transaction_setup,
                 ):
                     pass
                 return
@@ -1832,5 +1870,6 @@ def inbound_xfr(
             timeout,
             expiration,
             raise_on_serial_went_backwards,
+            transaction_setup,
         ):
             pass

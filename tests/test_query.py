@@ -21,6 +21,8 @@ import sys
 import time
 import unittest
 
+import pytest
+
 try:
     import ssl
 
@@ -901,3 +903,55 @@ class IgnoreErrors(unittest.TestCase):
             )
 
         self.assertRaises(dns.message.TrailingJunk, bad)
+
+
+class _DatagramFlood(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def mock_udp_recv_flood(wire, from_address, give_up_after):
+    # A datagram is always ready, so the real _udp_recv() would never block
+    # and never look at the expiration.
+    saved = dns.query._udp_recv
+    give_up = time.time() + give_up_after
+
+    def mock(sock, max_size, expiration):
+        if time.time() > give_up:
+            raise _DatagramFlood
+        return wire, from_address
+
+    try:
+        dns.query._udp_recv = mock
+        yield None
+    finally:
+        dns.query._udp_recv = saved
+
+
+@pytest.mark.parametrize(
+    "wire,from_address,kwargs",
+    [
+        # malformed datagrams from the right source
+        (b"\x00" * 5, ("127.0.0.1", 53), {"ignore_errors": True}),
+        # datagrams from an unexpected source
+        (b"\x00" * 5, ("127.0.0.2", 53), {"ignore_unexpected": True}),
+    ],
+)
+def test_receive_udp_expiration_bounds_ignored_datagrams(wire, from_address, kwargs):
+    with mock_udp_recv_flood(wire, from_address, 2.0):
+        start = time.time()
+        with pytest.raises(dns.exception.Timeout):
+            dns.query.receive_udp(
+                MockSock(), ("127.0.0.1", 53), time.time() + 0.3, **kwargs
+            )
+        assert time.time() - start < 1.5
+
+
+def test_receive_udp_first_read_not_subject_to_expiration_check():
+    # A datagram which is already there is still returned when the expiration
+    # has passed, as before.
+    q = dns.message.make_query("example.", "A")
+    r = dns.message.make_response(q)
+    with mock_udp_recv_flood(r.to_wire(), ("127.0.0.1", 53), 2.0):
+        r2, _ = dns.query.receive_udp(MockSock(), ("127.0.0.1", 53), time.time() - 1)
+        assert r2.id == q.id

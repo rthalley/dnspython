@@ -17,6 +17,7 @@
 
 import time
 import unittest
+import unittest.mock
 from datetime import datetime, timezone
 from typing import Any, cast
 
@@ -869,6 +870,40 @@ class DNSSECValidatorTestCase(unittest.TestCase):
             )
 
         self.assertRaises(dns.dnssec.ValidationFailure, bad)
+
+    def testNoCandidateKeyDoesNoWork(self):  # type: () -> None
+        # If no key matches the RRSIG, we must not build the data to verify, as
+        # that is expensive for a large RRset.
+        rrsig = abs_soa_rrsig[0]
+        rrsig = rrsig.replace(key_tag=rrsig.key_tag ^ 1)
+        with unittest.mock.patch("dns.dnssec._make_rrsig_signature_data") as make_data:
+            with self.assertRaisesRegex(dns.dnssec.ValidationFailure, "unknown key"):
+                dns.dnssec.validate_rrsig(abs_soa, rrsig, abs_keys, None, when)
+        make_data.assert_not_called()
+
+    def testRelativeSignerRSAGood(self):  # type: () -> None
+        # The same RRset and RRSIG as abs_soa and abs_soa_rrsig, with every
+        # name relative to org., so the signer is relative but not empty.
+        org = dns.name.from_text("org.")
+        soa = dns.rrset.from_text_list(
+            "dnspython",
+            3600,
+            "IN",
+            "SOA",
+            ["howl.dnspython hostmaster.dnspython 2010020047 3600 1800 604800 3600"],
+            origin=org,
+        )
+        rrsig = dns.rrset.from_text_list(
+            "dnspython",
+            3600,
+            "IN",
+            "RRSIG",
+            [abs_soa_rrsig[0].to_text(origin=org, relativize=True)],
+            origin=org,
+        )
+        self.assertEqual(rrsig[0].signer, dns.name.from_text("dnspython", None))
+        keys = {rrsig[0].signer: abs_keys[abs_dnspython_org]}
+        dns.dnssec.validate(soa, rrsig, keys, org, when)
 
     def testAbsoluteDSAGood(self):  # type: () -> None
         if dns.dnssecalgs.include_deprecated_algorithms:
@@ -1934,6 +1969,48 @@ class DNSSECSignatureTestCase(unittest.TestCase):
         rrset = (name, rdataset)
         rrsigset = self._test_signature(key, dns.dnssec.Algorithm.ED448, rrset)
         self.assertEqual(rrsigset[0].labels, 2)
+
+    def testSignRelativeSigner(self):  # type: () -> None
+        # A relative signer is made absolute with the origin, so the signature
+        # must validate with the absolute names.
+        key = ed25519.Ed25519PrivateKey.generate()
+        dnskey = dns.dnssec.make_dnskey(key.public_key(), dns.dnssec.ED25519)
+        # The signer only fits in a name if the origin is appended once.
+        for origin_text in ("example.", ".".join(["a" * 63] * 3) + "."):
+            origin = dns.name.from_text(origin_text)
+            signer = dns.name.from_text("b" * 40, None)
+            owner = dns.name.from_text("www", signer)
+            rdataset = dns.rdataset.from_text("in", "a", 30, "10.0.0.1")
+            rrsig = dns.dnssec.sign(
+                (owner, rdataset), key, signer, dnskey, lifetime=3600, origin=origin
+            )
+            self.assertEqual(rrsig.signer, signer)
+            abs_signer = signer.derelativize(origin)
+            keys = {abs_signer: dns.rdataset.from_rdata(30, dnskey)}
+            dns.dnssec.validate_rrsig(
+                (owner.derelativize(origin), rdataset),
+                rrsig.replace(signer=abs_signer),
+                keys,
+            )
+
+    def testRelativeSignerOfOtherZone(self):  # type: () -> None
+        # A signature by sub.sub.example. is not one by sub.example., even if
+        # both have the same key.
+        key = ed25519.Ed25519PrivateKey.generate()
+        dnskey = dns.dnssec.make_dnskey(key.public_key(), dns.dnssec.ED25519)
+        rdataset = dns.rdataset.from_text("in", "a", 30, "10.0.0.1")
+        owner = dns.name.from_text("www.sub.sub.example.")
+        signer = dns.name.from_text("sub.sub.example.")
+        rrsig = dns.dnssec.sign((owner, rdataset), key, signer, dnskey, lifetime=3600)
+        origin = dns.name.from_text("example.")
+        signer = dns.name.from_text("sub", None)
+        with self.assertRaises(dns.dnssec.ValidationFailure):
+            dns.dnssec.validate_rrsig(
+                (owner.relativize(origin), rdataset),
+                rrsig.replace(signer=signer),
+                {signer: dns.rdataset.from_rdata(30, dnskey)},
+                origin,
+            )
 
     def _test_signature(
         self,
