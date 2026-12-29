@@ -19,6 +19,7 @@
 
 from collections.abc import Iterable
 
+import dns._text_util
 import dns.exception
 import dns.name
 import dns.resolver
@@ -44,7 +45,9 @@ def from_e164(
     :rtype: :py:class:`dns.name.Name`
     """
 
-    parts = [d for d in text if d.isdecimal()]
+    parts = [d for d in text if dns._text_util.is_ascii_digit(d)]
+    if not parts:
+        raise dns.exception.SyntaxError("no digits in E.164 number")
     parts.reverse()
     return dns.name.from_text(".".join(parts), origin=origin)
 
@@ -75,6 +78,8 @@ def to_e164(
     if origin is not None:
         name = name.relativize(origin)
     dlabels = [d for d in name.labels if d.isdigit() and len(d) == 1]
+    if not dlabels:
+        raise dns.exception.SyntaxError("no digits in ENUM domain name")
     if len(dlabels) != len(name.labels):
         raise dns.exception.SyntaxError("non-digit labels in ENUM domain name")
     dlabels.reverse()
