@@ -1,10 +1,16 @@
 .. _whatsnew:
 
 What's New in dnspython
-=======================
+================
 
 2.10.0 (in development)
 -----------------------
+
+* The ``getaddrinfo()`` installed by
+  ``dns.resolver.override_system_resolver()`` now honors the *proto*
+  argument and accepts a *service* given as ``bytes``, as the system's
+  ``getaddrinfo()`` does.  An unsupported socktype or protocol now raises
+  ``socket.gaierror`` instead of being ignored or raising ``KeyError``.
 
 * ``dns.query.inbound_xfr()`` and ``dns.asyncquery.inbound_xfr()`` have a new
   *transaction_setup* parameter, e.g. to limit the number of changes with a
