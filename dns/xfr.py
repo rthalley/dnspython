@@ -197,6 +197,13 @@ class Inbound:
         # Process the answer section (other than the initial SOA in
         # the first message).
         #
+        # The final SOA does not end our checking: answers after it in this
+        # same message still have to refuse the transfer, so the commit
+        # waits until the loop has seen every answer.  Committing at the
+        # SOA would raise "answers after final SOA" for a zone that had
+        # already been replaced, and __exit__ would have no transaction
+        # left to roll back.
+        commit_when_done = False
         for rrset in message.answer[answer_index:]:
             name = rrset.name
             rdataset = rrset
@@ -229,8 +236,7 @@ class Inbound:
                         raise dns.exception.FormError("unexpected end of IXFR sequence")
                     self._check_tsig(message)
                     self.txn.replace(name, rdataset)
-                    self.txn.commit()
-                    self.txn = None
+                    commit_when_done = True
                     self.done = True
                 else:
                     #
@@ -287,6 +293,10 @@ class Inbound:
             # get the proper "truncated" response
             #
             raise dns.exception.FormError("unexpected end of UDP IXFR")
+        if commit_when_done:
+            assert self.txn is not None
+            self.txn.commit()
+            self.txn = None
         return self.done
 
     #
