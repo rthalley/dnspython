@@ -81,6 +81,8 @@ class IntEnum(enum.IntEnum):
             value, if one is defined, or an ``int`` otherwise.
         """
 
+        if isinstance(value, cls):
+            return value
         if isinstance(value, str):
             return cls.from_text(value)
         cls._check_value(value)

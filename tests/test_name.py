@@ -27,6 +27,7 @@ import dns.e164
 import dns.exception
 import dns.name
 import dns.reversename
+import dns.wire
 
 # pylint: disable=line-too-long,unsupported-assignment-operation
 
@@ -792,6 +793,28 @@ class NameTestCase(unittest.TestCase):
         w = b"\x07abc" + b"\x04www\x00" + b"\xc0\x00"
         with self.assertRaises(dns.exception.FormError):
             dns.name.from_wire(w, 4)
+
+    def testFromWireTruncated(self):
+        # "example." followed by "www" and a pointer to it
+        w = b"\x07example\x00" + b"\x03www\xc0\x00"
+        for start, end in ((0, 9), (9, 15)):
+            for i in range(start, end):
+                with self.assertRaises(dns.exception.FormError):
+                    dns.name.from_wire(w[:i], start)
+
+    def testFromWireParserPosition(self):
+        w = b"\x07example\x00" + b"\x03www\xc0\x00" + b"\x03ftp\xc0\x09" + b"X"
+        parser = dns.wire.Parser(w, 15)
+        with parser.restrict_to(6):
+            name = parser.get_name(decompress=True)
+            self.assertEqual(name, dns.name.from_text("ftp.www.example."))
+            self.assertEqual(parser.remaining(), 0)
+        self.assertEqual(parser.get_remaining(), b"X")
+        # The parser is not allowed to read past a restricted end.
+        parser = dns.wire.Parser(w, 15)
+        with self.assertRaises(dns.exception.FormError):
+            with parser.restrict_to(5):
+                parser.get_name(decompress=True)
 
     def testBadFromWire3(self):
         def bad():

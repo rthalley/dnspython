@@ -36,7 +36,8 @@ class Parser:
             raise dns.exception.FormError
         output = self.wire[self.current : self.current + size]
         self.current += size
-        self.furthest = max(self.furthest, self.current)
+        if self.current > self.furthest:
+            self.furthest = self.current
         return output
 
     def get_counted_bytes(self, length_size: int = 1) -> bytes:
