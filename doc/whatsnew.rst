@@ -324,6 +324,9 @@ What's New in dnspython
   sets the TTL of a response, including over HTTP/3.
   ``dns.asyncquery.https()`` does the same.
 
+* Comparing a ``dns.set.Set`` with an object that is not a ``Set`` now returns
+  ``False`` instead of raising ``AttributeError``.
+
 2.9.2
 -----
 
