@@ -255,6 +255,8 @@ class Set:
         self.items.clear()
 
     def __eq__(self, other):
+        if not isinstance(other, Set):
+            return False
         return self.items == other.items
 
     def __ne__(self, other):
