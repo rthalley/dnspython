@@ -108,6 +108,9 @@ DNSSEC RFCs
 `RFC 4471 <https://tools.ietf.org/html/rfc4471>`_
     Derivation of DNS Name Predecessor and Successor.
 
+`RFC 4509 <https://tools.ietf.org/html/rfc4509>`_
+    Use of SHA-256 in DNSSEC Delegation Signer (DS) Resource Records (RRs).
+
 `RFC 5011 <https://tools.ietf.org/html/rfc5011>`_
     Automated Updates of DNS Security (DNSSEC) Trust Anchors.
 

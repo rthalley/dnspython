@@ -192,7 +192,7 @@ def make_ds(
     :param algorithm: The hash algorithm. Currently supported: ``"SHA1"``,
         ``"SHA256"``, ``"SHA384"`` (case-insensitive).
     :type algorithm: str or int
-    :param origin: If *key* is a relative name, it will be made absolute
+    :param origin: If *name* is a relative name, it will be made absolute
         using this origin.
     :type origin: :py:class:`dns.name.Name` or ``None``
     :param policy: The policy to use. If ``None``, ``dns.dnssec.default_policy``
@@ -233,9 +233,9 @@ def make_ds(
 
     if isinstance(name, str):
         name = dns.name.from_text(name, origin)
-    wire = name.canonicalize().to_wire()
+    wire = name.to_digestable(origin)
     kwire = key.to_wire(origin=origin)
-    assert wire is not None and kwire is not None  # for mypy
+    assert kwire is not None  # for mypy
     dshash.update(wire)
     dshash.update(kwire)
     digest = dshash.digest()
@@ -263,7 +263,7 @@ def make_cds(
     :param algorithm: The hash algorithm. Currently supported: ``"SHA1"``,
         ``"SHA256"``, ``"SHA384"`` (case-insensitive).
     :type algorithm: str or int
-    :param origin: If *key* is a relative name, it will be made absolute
+    :param origin: If *name* is a relative name, it will be made absolute
         using this origin.
     :type origin: :py:class:`dns.name.Name` or ``None``
     :raises UnsupportedAlgorithm: If the algorithm is unknown.

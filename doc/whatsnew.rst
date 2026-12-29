@@ -28,6 +28,11 @@ What's New in dnspython
 * DNSSEC validation of a large RRset now takes time linear in its size instead of
   quadratic, and does no work for an RRSIG which does not match any key.
 
+* ``dns.dnssec.make_ds()``, ``dns.dnssec.make_cds()``, and
+  ``dns.dnssec.make_ds_rdataset()`` now make a relative key name absolute using the
+  *origin*, as documented, instead of raising
+  ``dns.name.NeedAbsoluteNameOrOrigin``.
+
 * DNSSEC signing and validation now handle an RRSIG with a relative signer
   correctly.  The origin was appended to it incorrectly, so good signatures failed
   to validate, and a signature by another zone with the same key could validate.
