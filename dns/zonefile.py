@@ -700,6 +700,10 @@ class RRsetsReaderTransaction(dns.transaction.Transaction):
     def _set_origin(self, origin):
         pass
 
+    def _check_soa_name(self, method, name):
+        # The rrsets need not be from one zone, so an SOA need not be at the origin.
+        pass
+
     def _iterate_rdatasets(self):
         raise NotImplementedError  # pragma: no cover
 

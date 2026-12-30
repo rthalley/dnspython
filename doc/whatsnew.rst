@@ -110,6 +110,9 @@ What's New in dnspython
 * A zone file with an SOA record at a name other than the origin now raises
   ``dns.exception.SyntaxError`` with the filename and line number.
 
+* ``dns.zonefile.read_rrsets()`` now accepts an SOA record at a name below *origin*, as
+  it does for the other types.
+
 * A transaction now accepts the SOA record at either the relative or the absolute
   form of the zone's origin, so ``update_serial()`` works on a zone loaded with
   ``relativize=False``.

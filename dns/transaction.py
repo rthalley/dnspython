@@ -467,10 +467,7 @@ class Transaction:
             if rdataset.rdclass != self.manager.get_class():
                 raise ValueError(f"{method} has objects of wrong RdataClass")
             if rdataset.rdtype == dns.rdatatype.SOA:
-                # Either form of the origin is ok, as it is for any other type.
-                absolute_origin, _, _ = self._origin_information()
-                if name not in (absolute_origin, dns.name.empty):
-                    raise ValueError(f"{method} has non-origin SOA")
+                self._check_soa_name(method, name)
             self._raise_if_not_empty(method, args)
             if not replace:
                 existing = self._get_rdataset(name, rdataset.rdtype, rdataset.covers)
@@ -707,8 +704,14 @@ class Transaction:
     #
 
     def _origin_information(self):
-        # This is only used by _add()
+        # This is only used by _check_soa_name()
         return self.manager.origin_information()
+
+    def _check_soa_name(self, method, name):
+        # Either form of the origin is ok, as it is for any other type.
+        absolute_origin, _, _ = self._origin_information()
+        if name not in (absolute_origin, dns.name.empty):
+            raise ValueError(f"{method} has non-origin SOA")
 
 
 class TooManyChanges(dns.exception.DNSException):
