@@ -78,10 +78,10 @@ def to_e164(
     if origin is not None:
         name = name.relativize(origin)
     dlabels = [d for d in name.labels if d.isdigit() and len(d) == 1]
-    if not dlabels:
-        raise dns.exception.SyntaxError("no digits in ENUM domain name")
     if len(dlabels) != len(name.labels):
         raise dns.exception.SyntaxError("non-digit labels in ENUM domain name")
+    if not dlabels:
+        raise dns.exception.SyntaxError("no digit labels in ENUM domain name")
     dlabels.reverse()
     text = b"".join(dlabels)
     if want_plus_prefix:
