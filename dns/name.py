@@ -1250,36 +1250,55 @@ def from_wire_parser(parser: dns.wirebase.Parser, decompress: bool = True) -> Na
     :rtype: :py:class:`dns.name.Name`
     """
 
+    # This is the hot spot of parsing a message, so the wire data is read
+    # directly instead of with the parser's methods.
     labels = []
-    biggest_pointer = parser.current
+    wire = parser.wire
+    end = parser.end
+    start = current = biggest_pointer = parser.current
     hops = 0
-    with parser.restore_furthest():
-        start = parser.current
-        count = parser.get_uint8()
-        while count != 0:
-            if count < 64:
-                labels.append(parser.get_bytes(count))
+    try:
+        while True:
+            if current >= end:
+                raise dns.exception.FormError
+            count = wire[current]
+            current += 1
+            if count == 0:
+                break
+            elif count < 64:
+                label_end = current + count
+                if label_end > end:
+                    raise dns.exception.FormError
+                labels.append(wire[current:label_end])
+                current = label_end
             elif count >= 192:
                 # Are compressed names allowed at all?
                 if not decompress:
                     raise DecompressionForbidden
+                if current >= end:
+                    raise dns.exception.FormError
+                pointer = (count & 0x3F) * 256 + wire[current]
+                current += 1
                 # For sanity, compression pointers must point backwards.
-                current = (count & 0x3F) * 256 + parser.get_uint8()
-                if current >= biggest_pointer:
+                if pointer >= biggest_pointer:
                     raise BadPointer
-                biggest_pointer = current
+                biggest_pointer = pointer
                 hops += 1
                 if hops > MAX_COMPRESSION_POINTER_CHAIN:
                     raise PointerChainTooLong
+                # The rest of the name was read already, so the parser resumes
+                # after the first pointer.
+                parser.furthest = max(parser.furthest, current)
                 # For sanity, the entire compression target must not overlap
                 # with any part of this name.
-                parser.restrict_end(start)
-                parser.seek(current)
-                start = current
+                end = start
+                start = current = pointer
             else:
                 raise BadLabelType
-            count = parser.get_uint8()
         labels.append(b"")
+    finally:
+        parser.furthest = max(parser.furthest, current)
+        parser.current = parser.furthest
     return Name(labels)
 
 

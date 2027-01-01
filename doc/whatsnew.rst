@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.message.from_wire()`` is faster, as names are now read directly from the wire
+  data instead of with a method call for every length and label.
+
 * ``dns.query.inbound_xfr()`` and ``dns.asyncquery.inbound_xfr()`` have a new
   *transaction_setup* parameter, e.g. to limit the number of changes with a
   ``dns.transaction.TransactionLimiter``.
