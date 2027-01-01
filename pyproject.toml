@@ -104,3 +104,8 @@ profile = "black"
 [tool.pyright]
 exclude = ["dns/win32util.py", "examples/*.py", "tests/*.py"]
 reportUnsupportedDunderAll = false
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore:.*Parsed a serial number which wasn't positive"
+]
