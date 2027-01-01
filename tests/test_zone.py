@@ -1880,6 +1880,13 @@ foo 300 IN SOA ns1 hostmaster 1 2 3 4 5
         z.to_file(f, relativize=False, nl="\n")
         self.assertEqual(f.getvalue(), expected)
 
+    def testGenericTextWithImplicitZoneOrigin(self):
+        z = dns.zone.from_text(example_text, "example.")
+        style = dns.zone.ZoneStyle(want_generic=True, want_origin=True)
+        text = z.to_styled_text(style)
+        self.assertIn("@ 3600 CLASS1 TYPE2 ", text)
+        self.assertEqual(dns.zone.from_text(text), z)
+
     def testGenericTextOfRelativeNames(self):
         # The zone's names are stored relative, and the generic rdata form
         # is wire data, so the origin is needed to make them absolute.
