@@ -96,16 +96,18 @@ class RRset(dns.rdataset.Rdataset):
     def match(self, *args: Any, **kwargs: Any) -> bool:
         """Does this rrset match the specified attributes?
 
-        Behaves as :py:func:`full_match()` if the first argument is a
-        ``dns.name.Name``, and as :py:func:`dns.rdataset.Rdataset.match()`
-        otherwise.
+        Behaves as :py:func:`full_match()` if the first positional argument is a
+        ``dns.name.Name`` or the arguments are passed by keyword including
+        ``name``, and as :py:func:`dns.rdataset.Rdataset.match()` otherwise.
 
         (This behavior fixes a design mistake where the signature of this
         method became incompatible with that of its superclass.  The fix
         makes RRsets matchable as Rdatasets while preserving backwards
         compatibility.)
         """
-        if isinstance(args[0], dns.name.Name):
+        if (args and isinstance(args[0], dns.name.Name)) or (
+            not args and "name" in kwargs
+        ):
             return self.full_match(*args, **kwargs)
         else:
             return super().match(*args, **kwargs)

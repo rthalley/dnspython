@@ -173,6 +173,42 @@ class RRsetTestCase(unittest.TestCase):
             r1.match(dns.rdataclass.IN, dns.rdatatype.A, dns.rdatatype.NONE)
         )
 
+    def testMatchCompatibilityWithRdatasetKeywords(self):
+        r1 = dns.rrset.from_text("foo", 30, "in", "a", "10.0.0.1")
+        self.assertTrue(
+            r1.match(
+                rdclass=dns.rdataclass.IN,
+                rdtype=dns.rdatatype.A,
+                covers=dns.rdatatype.NONE,
+            )
+        )
+        self.assertFalse(
+            r1.match(
+                rdclass=dns.rdataclass.IN,
+                rdtype=dns.rdatatype.MX,
+                covers=dns.rdatatype.NONE,
+            )
+        )
+
+    def testMatchCompatibilityWithFullMatchKeywords(self):
+        r1 = dns.rrset.from_text("foo", 30, "in", "a", "10.0.0.1")
+        self.assertTrue(
+            r1.match(
+                name=r1.name,
+                rdclass=dns.rdataclass.IN,
+                rdtype=dns.rdatatype.A,
+                covers=dns.rdatatype.NONE,
+            )
+        )
+        self.assertFalse(
+            r1.match(
+                name=dns.name.from_text("bar"),
+                rdclass=dns.rdataclass.IN,
+                rdtype=dns.rdatatype.A,
+                covers=dns.rdatatype.NONE,
+            )
+        )
+
     def testToRdataset(self):
         r1 = dns.rrset.from_text_list("foo", 30, "in", "a", ["10.0.0.1", "10.0.0.2"])
         r2 = dns.rdataset.from_text_list("in", "a", 30, ["10.0.0.1", "10.0.0.2"])
