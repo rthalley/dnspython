@@ -47,6 +47,9 @@ Core RFCs
 `RFC 2845 <https://tools.ietf.org/html/rfc2845>`_
     Transaction Signatures (TSIG)
 
+`RFC 2931 <https://tools.ietf.org/html/rfc2931>`_
+    DNS Request and Transaction Signatures (SIG(0))
+
 `RFC 3007 <https://tools.ietf.org/html/rfc3007>`_
     Dynamic Updates
 

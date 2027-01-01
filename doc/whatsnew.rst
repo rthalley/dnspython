@@ -6,6 +6,9 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* An update message signed with SIG(0) can now be parsed.  The signature is not
+  verified.
+
 * ``dns.query.inbound_xfr()`` and ``dns.asyncquery.inbound_xfr()`` have a new
   *transaction_setup* parameter, e.g. to limit the number of changes with a
   ``dns.transaction.TransactionLimiter``.
