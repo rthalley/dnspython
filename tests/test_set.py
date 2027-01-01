@@ -408,6 +408,13 @@ class SetTestCase(unittest.TestCase):
         s = S([1, 2, 3])
         self.assertRaises(ValueError, lambda: s.isdisjoint(123))
 
+    def testEqualityWithNonSet(self):
+        s = S([1, 2])
+        self.assertEqual(s, S([1, 2]))
+        for other in ({1, 2}, [1, 2], None, "12"):
+            self.assertFalse(s == other)
+            self.assertTrue(s != other)
+
     def testIncrementalOperators(self):
         s = S([1, 2, 3])
         s += S([5, 4])
