@@ -1433,7 +1433,9 @@ def tls(
         default configuration.
     :type ssl_context: ``ssl.SSLContext`` or ``None``
     :param server_hostname: The server's hostname, or ``None``.  If ``None``
-        and an SSL context is created, hostname checking is disabled.
+        and an SSL context is created, the server's certificate must be valid
+        for the address *where* unless *verify* is ``False``.  If an SSL
+        context is provided, it decides whether a hostname is checked.
     :type server_hostname: str or ``None``
     :param verify: If ``True``, verify the TLS certificate using default CA
         roots; if ``False``, disable verification; if a ``str`` or an
@@ -1465,6 +1467,7 @@ def tls(
     )
     assert af is not None  # where must be an address
     if ssl_context is None:
+        server_hostname = dns._tls_util.server_identity(where, server_hostname, verify)
         ssl_context = make_ssl_context(verify, server_hostname is not None, ["dot"])
 
     with make_ssl_socket(
@@ -1531,8 +1534,9 @@ def quic(
         roots; if ``False``, disable verification; if a ``str`` or an
         ``os.PathLike``, path to a certificate file or directory.
     :type verify: bool, str, or os.PathLike
-    :param hostname: The server's hostname, or ``None``.  If ``None`` and an
-        SSL context is created, hostname checking is disabled.
+    :param hostname: The server's hostname, or ``None``.  If ``None``, the
+        server's certificate must be valid for the address *where* unless
+        *verify* is ``False``.  Ignored if *connection* is provided.
     :type hostname: str or ``None``
     :param server_hostname: Deprecated alias for *hostname*.
     :type server_hostname: str or ``None``
@@ -1544,6 +1548,7 @@ def quic(
 
     if server_hostname is not None and hostname is None:
         hostname = server_hostname
+    hostname = dns._tls_util.server_identity(where, hostname, verify)
 
     q.set_id(0)
     wire = q.to_wire()

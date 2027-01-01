@@ -19,3 +19,18 @@ def convert_verify_to_cafile_and_capath(
         else:
             raise ValueError("invalid verify string")
     return cafile, capath
+
+
+def server_identity(
+    where: str, hostname: str | None, verify: bool | str | os.PathLike
+) -> str | None:
+    """Return the name or address to check a server's certificate against.
+
+    This is *hostname* if there is one.  Otherwise, if certificates are being
+    verified, it is the address of the server, *where*, so that a certificate
+    issued for some other server is not accepted.
+    """
+    if hostname is None and verify is not False:
+        # An IPv6 scope is not part of the address in a certificate.
+        return where.partition("%")[0]
+    return hostname
