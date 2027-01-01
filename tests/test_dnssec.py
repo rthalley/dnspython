@@ -1645,6 +1645,33 @@ class DNSSECMakeDSTestCase(unittest.TestCase):
         cds = dns.dnssec.make_cds(abs_dnspython_org, sep_key, "SHA256")
         self.assertEqual(cds, good_cds)
 
+    def testMakeDSRelativeName(self):  # type: () -> None
+        # The example in RFC 4509 section 2.3
+        zone = dns.zone.from_text(
+            """@ 86400 IN SOA ns1 hostmaster 1 2 3 4 5
+@ 86400 IN NS ns1
+dskey 86400 IN DNSKEY 256 3 5 ( AQOeiiR0GOMYkDshWoSKz9Xz
+    fwJr1AYtsmx3TGkJaNXVbfi/ 2pHm822aJ5iI9BMzNXxeYCmZ
+    DRD99WYwYqUSdjMmmAphXdvx egXd/M5+X7OrzKBaMbCVdFLU
+    Uh6DhweJBjEVv5f2wwjM9Xzc nOf+EPbtG9DMBmADjFDc2w/r
+    ljwvFw== ) ; key id = 60485
+""",
+            origin="example.com",
+        )
+        expected = dns.rdata.from_text(
+            "IN",
+            "DS",
+            "60485 5 2 D4B7D520E7BB5F0F67674A0CCEB1E3E0614B93C4F9E99B8383F6A1E4469DA50A",
+        )
+        rrset = zone.find_rrset("dskey", "DNSKEY")
+        self.assertFalse(rrset.name.is_absolute())
+        ds = dns.dnssec.make_ds(rrset.name, rrset[0], "SHA256", origin=zone.origin)
+        self.assertEqual(ds, expected)
+        ds_rdataset = dns.dnssec.make_ds_rdataset(rrset, {"SHA256"}, zone.origin)
+        self.assertEqual([rd.digest for rd in ds_rdataset], [expected.digest])
+        with self.assertRaises(dns.name.NeedAbsoluteNameOrOrigin):
+            dns.dnssec.make_ds(rrset.name, rrset[0], "SHA256")
+
     def testInvalidAlgorithm(self):  # type: () -> None
         algorithm: Any
         for algorithm in (10, "shax"):
