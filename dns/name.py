@@ -922,7 +922,7 @@ class Name:
         :rtype: :py:class:`dns.name.Name`
         """
 
-        if self.is_subdomain(origin):
+        if self.is_subdomain(origin) and origin != empty:
             return Name(self[: -len(origin)])
         else:
             return self

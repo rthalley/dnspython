@@ -671,6 +671,12 @@ class NameTestCase(unittest.TestCase):
         e = n
         self.assertEqual(n.relativize(o), e)
 
+    def testRelativize5(self):
+        n = dns.name.from_text("a.foo", None)
+        o = dns.name.empty
+        e = n
+        self.assertEqual(n.relativize(o), e)
+
     def testDerelativize1(self):
         n = dns.name.from_text("a.foo", None)
         o = dns.name.from_text("bar.", None)
