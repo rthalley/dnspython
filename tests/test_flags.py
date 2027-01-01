@@ -109,6 +109,20 @@ class FlagsTestCase(unittest.TestCase):
         # In TSIG text mode, it should be BADSIG
         self.assertEqual(dns.rcode.to_text(rcode, True), "BADSIG")
 
+    def test_unknown_flag(self):
+        # An unknown flag used to leak the enum lookup's bare KeyError,
+        # e.g. out of dns.message.from_text("flags BOGUS").  It now
+        # raises UnknownFlag, which is still a KeyError so existing
+        # handlers keep working.
+        with self.assertRaises(dns.flags.UnknownFlag):
+            dns.flags.from_text("BOGUS")
+        with self.assertRaises(dns.flags.UnknownFlag):
+            dns.flags.from_text("QR BOGUS")
+        with self.assertRaises(dns.flags.UnknownFlag):
+            dns.flags.edns_from_text("BOGUS")
+        with self.assertRaises(KeyError):
+            dns.flags.from_text("BOGUS")
+
     def test_unknown_rcode(self):
         with self.assertRaises(dns.rcode.UnknownRcode):
             dns.rcode.Rcode.make("BOGUS")

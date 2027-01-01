@@ -6,6 +6,13 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.flags.from_text()`` and ``dns.flags.edns_from_text()`` now raise
+  ``dns.flags.UnknownFlag`` for an unknown flag instead of a bare
+  ``KeyError``.  ``UnknownFlag`` is still a ``KeyError`` subclass, so
+  existing handlers keep working.  This also means
+  ``dns.message.from_text()`` no longer leaks a ``KeyError`` for a
+  misspelled flag in its header.
+
 * ``dns.query.inbound_xfr()`` and ``dns.asyncquery.inbound_xfr()`` have a new
   *transaction_setup* parameter, e.g. to limit the number of changes with a
   ``dns.transaction.TransactionLimiter``.
