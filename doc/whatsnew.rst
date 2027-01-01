@@ -6,6 +6,13 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* ``dns.query.tls()``, ``dns.query.quic()``, and their ``dns.asyncquery``
+  equivalents now check the server's certificate against the server's address
+  if no hostname is given, as DNS-over-HTTPS already did.  Previously only the
+  CA chain was checked.  ``dns.nameserver.DoTNameserver`` and
+  ``dns.nameserver.DoQNameserver`` are affected too.  If a server's certificate
+  does not list its address, specify its hostname.
+
 * ``dns.query.inbound_xfr()`` and ``dns.asyncquery.inbound_xfr()`` have a new
   *transaction_setup* parameter, e.g. to limit the number of changes with a
   ``dns.transaction.TransactionLimiter``.

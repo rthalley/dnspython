@@ -44,3 +44,15 @@ def test_convert_verify_invalid():
 def test_make_ssl_context_with_pathlike_verify():
     ctx = dns.query.make_ssl_context(verify=pathlib.Path(here("tls/ca.crt")))
     assert isinstance(ctx, ssl.SSLContext)
+
+
+def test_server_identity():
+    identity = dns._tls_util.server_identity
+    # A hostname is used as is.
+    assert identity("192.0.2.1", "dns.example", True) == "dns.example"
+    assert identity("192.0.2.1", "dns.example", False) == "dns.example"
+    # Otherwise it's the address, unless we are not verifying.
+    assert identity("192.0.2.1", None, True) == "192.0.2.1"
+    assert identity("2001:db8::1", None, here("tls/ca.crt")) == "2001:db8::1"
+    assert identity("fe80::1%lo0", None, True) == "fe80::1"
+    assert identity("192.0.2.1", None, False) is None

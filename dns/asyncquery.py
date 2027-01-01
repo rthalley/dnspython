@@ -29,6 +29,7 @@ from collections.abc import Callable
 from typing import Any, cast
 
 import dns._file_util
+import dns._tls_util
 import dns.asyncbackend
 import dns.exception
 import dns.inet
@@ -488,6 +489,9 @@ async def tls(
         cm: contextlib.AbstractAsyncContextManager = NullContext(sock)
     else:
         if ssl_context is None:
+            server_hostname = dns._tls_util.server_identity(
+                where, server_hostname, verify
+            )
             ssl_context = make_ssl_context(verify, server_hostname is not None, ["dot"])
         af = dns.inet.af_for_address(where)
         stuple = _source_tuple(af, source, source_port)
@@ -831,6 +835,7 @@ async def quic(
 
     if server_hostname is not None and hostname is None:
         hostname = server_hostname
+    hostname = dns._tls_util.server_identity(where, hostname, verify)
 
     q.set_id(0)
     wire = q.to_wire()
