@@ -267,6 +267,31 @@ class UpdateTestCase(unittest.TestCase):
         update2 = dns.message.from_wire(wire, keyring)
         self.assertEqual(update, update2)
 
+    def test_SIG0(self):
+        # The class of a SIG(0) record is ANY, which does not mean "delete" here.
+        sig0 = dns.rrset.from_text(
+            ".",
+            0,
+            "ANY",
+            "SIG",
+            "TYPE0 13 0 0 20300101000000 20290101000000 12345 key.example. AAAA",
+        )
+        update = dns.update.UpdateMessage("example.", id=1)
+        update.delete("foo.example.", "A")
+        update.add("foo.example.", 300, "A", "10.0.0.1")
+        update.additional.append(sig0)
+        wire = update.to_wire()
+        for update2 in (
+            dns.message.from_wire(wire),
+            dns.message.from_text(update.to_text()),
+        ):
+            self.assertEqual(update, update2)
+            self.assertEqual(len(update2.additional), 1)
+            self.assertEqual(update2.additional[0].rdclass, dns.rdataclass.ANY)
+            self.assertIsNone(update2.additional[0].deleting)
+            self.assertEqual(update2.additional[0][0], sig0[0])
+            self.assertEqual(update2.to_wire(), wire)
+
     def test_is_response(self):
         update = dns.message.from_text(update_text)
         self.assertTrue(isinstance(update, dns.update.UpdateMessage))

@@ -371,7 +371,14 @@ class UpdateMessage(dns.message.Message):  # lgtm[py/missing-equals]
         else:
             if not self.zone:
                 raise dns.exception.FormError
-            if rdclass in (dns.rdataclass.ANY, dns.rdataclass.NONE):
+            # The class of a SIG(0) record is ANY too (RFC 2931, section 3), but that
+            # does not mean "delete".
+            is_sig0 = (
+                section == UpdateSection.ADDITIONAL
+                and rdclass == dns.rdataclass.ANY
+                and rdtype == dns.rdatatype.SIG
+            )
+            if rdclass in (dns.rdataclass.ANY, dns.rdataclass.NONE) and not is_sig0:
                 deleting = rdclass
                 rdclass = self.zone[0].rdclass
                 empty = (
