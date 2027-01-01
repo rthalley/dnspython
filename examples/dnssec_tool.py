@@ -8,6 +8,7 @@ Requires the `typer` library for command-line interface functionality.
 """
 
 import sys
+from enum import IntEnum, StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -25,10 +26,34 @@ from dns.dnssecalgs.serialization import Key
 from dns.dnssectypes import Algorithm, DSDigest
 from dns.rdtypes.ANY.DNSKEY import DNSKEY
 from dns.rdtypes.ANY.NSEC3PARAM import NSEC3PARAM
+from dns.zonetypes import DigestHashAlgorithm, DigestScheme
 
 name_to_cls = {a.name.upper(): cls for ((a, _), cls) in algorithms.items()}
 
 app = typer.Typer(name="DNSSEC Tool")
+
+
+def int_enum_to_str_enum(
+    int_enum: type[IntEnum],
+    name: str | None = None,
+) -> type[StrEnum]:
+    """Create a StrEnum with the same member names as *int_enum*."""
+    name = name or f"{int_enum.__name__}Str"
+    members = [(alias, member.name) for alias, member in int_enum.__members__.items()]
+    members.extend(
+        [
+            (alias.lower(), member.name.lower())
+            for alias, member in int_enum.__members__.items()
+        ]
+    )
+    # pyright reads the functional API as a StrEnum instance; it is a class.
+    return StrEnum(  # pyright: ignore[reportReturnType]
+        name, members, module=int_enum.__module__
+    )
+
+
+DigestHashAlgorithmStr: type[StrEnum] = int_enum_to_str_enum(DigestHashAlgorithm)
+DigestSchemeStr: type[StrEnum] = int_enum_to_str_enum(DigestScheme)
 
 
 def read_key(filename: Path) -> Key:
@@ -84,6 +109,41 @@ def sign_zone(
                 else None
             ),
         )
+
+    zone.to_file(
+        output or sys.stdout, relativize=False, sorted=True, want_comments=True
+    )
+
+
+@app.command(name="add-zone-digest")
+def add_zone_digest(
+    zonefile: Path,
+    origin: str | None = None,
+    digest_scheme: DigestSchemeStr = "SIMPLE",  # pyright: ignore[reportInvalidTypeForm]
+    digest_algorithm: DigestHashAlgorithmStr = "SHA384",  # pyright: ignore[reportInvalidTypeForm]
+    ttl: int | None = None,
+    output: Path | None = None,
+) -> None:
+    """Add zone digest to DNS zone."""
+
+    zone = dns.zone.from_file(zonefile, origin=origin, relativize=False)
+    if zone is None:
+        raise ValueError(f"Failed to load zone from file {zonefile}")
+
+    zone_digest = zone.compute_digest(
+        scheme=DigestScheme[digest_scheme.upper()],
+        hash_algorithm=DigestHashAlgorithm[digest_algorithm.upper()],
+    )
+
+    if ttl is None:
+        assert zone.origin
+        if soa := zone.get_rdataset(zone.origin, dns.rdatatype.SOA):
+            ttl = soa.ttl
+        else:
+            raise ValueError(f"Failed to get SOA record for zone {zone.origin}")
+
+    with zone.writer() as txn:
+        txn.add(zone.origin, ttl, zone_digest)
 
     zone.to_file(
         output or sys.stdout, relativize=False, sorted=True, want_comments=True
