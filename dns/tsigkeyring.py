@@ -30,14 +30,19 @@ TSIG_KEY_FILE_RE = re.compile(
     r'(?:"([^"]*)"'  # group 1: quoted name
     r"|([^{\s]+))"  # group 2: unquoted name
     r"\s*\{\s*"
-    r"(?:algorithm\s*"  # --- algorithm block (optional) ---
+    r"(?:algorithm\s*"  # --- algorithm block (optional, before secret) ---
     r'(?:"([^"]*)"'  # group 3: quoted algo
     r"|([^;\s}]+))"  # group 4: unquoted algo
     r"\s*;\s*)?"  # --- end optional block ---
     r"secret\s*"
     r'(?:"([^"]*)"'  # group 5: quoted secret
     r"|([^;\s}]+))"  # group 6: unquoted secret
-    r"\s*;?\s*\}?"
+    r"(?:\s*;\s*"
+    r"(?:algorithm\s*"  # --- algorithm block (optional, after secret) ---
+    r'(?:"([^"]*)"'  # group 7: quoted algo
+    r"|([^;\s}]+))"  # group 8: unquoted algo
+    r"\s*;\s*)?)?"  # --- end optional block ---
+    r"\s*\}?"
 )
 
 
@@ -50,8 +55,12 @@ def from_file(key_file: str | os.PathLike) -> dict[dns.name.Name, Any]:
 
     if m := TSIG_KEY_FILE_RE.match(content):
         key_name = m.group(1) or m.group(2)
-        algorithm = m.group(3) or m.group(4)
+        algo_before = m.group(3) or m.group(4)
         secret = m.group(5) or m.group(6)
+        algo_after = m.group(7) or m.group(8)
+        if algo_before and algo_after:
+            raise Exception(f"Error while parsing {key_file}")
+        algorithm = algo_before or algo_after
         if algorithm:
             return from_text({key_name: (algorithm, secret)})
         else:
