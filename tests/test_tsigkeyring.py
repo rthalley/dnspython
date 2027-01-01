@@ -2,6 +2,7 @@
 
 import base64
 import pathlib
+import tempfile
 import unittest
 import os
 import dns.tsig
@@ -138,6 +139,58 @@ class TSIGKeyRingTestCase(unittest.TestCase):
             keyring = dns.tsigkeyring.from_file(
                 os.path.join(TEST_DIR, "./tsigkeys/5.key")
             )
+
+    def test_from_file_secret_before_algorithm(self):
+        """parse a key file where secret appears before algorithm"""
+        secret = "KykTutSQNZYc+o8rqfMPH7ce2a9SruvKgPAqfn8EER8="
+        expected = {
+            dns.name.from_text("b-key"): dns.tsig.Key(
+                dns.name.from_text("b-key"),
+                secret,
+                "hmac-sha256",
+            )
+        }
+        content = (
+            f'key "b-key" {{\n    secret "{secret}";\n    algorithm hmac-sha256;\n}};\n'
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_path = pathlib.Path(tmpdir) / "secret_first.key"
+            key_path.write_text(content)
+            keyring = dns.tsigkeyring.from_file(key_path)
+        self.assertEqual(keyring, expected)
+
+    def test_from_file_secret_before_quoted_algorithm(self):
+        """parse a key file where secret appears before a quoted algorithm"""
+        secret = "KykTutSQNZYc+o8rqfMPH7ce2a9SruvKgPAqfn8EER8="
+        expected = {
+            dns.name.from_text("b-key"): dns.tsig.Key(
+                dns.name.from_text("b-key"),
+                secret,
+                "hmac-sha256",
+            )
+        }
+        content = f'key "b-key" {{\n    secret "{secret}";\n    algorithm "hmac-sha256";\n}};\n'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_path = pathlib.Path(tmpdir) / "secret_first_quoted.key"
+            key_path.write_text(content)
+            keyring = dns.tsigkeyring.from_file(key_path)
+        self.assertEqual(keyring, expected)
+
+    def test_from_file_duplicate_algorithm(self):
+        """reject a key file that specifies algorithm both before and after secret"""
+        secret = "KykTutSQNZYc+o8rqfMPH7ce2a9SruvKgPAqfn8EER8="
+        content = (
+            f'key "b-key" {{\n'
+            f"    algorithm hmac-sha256;\n"
+            f'    secret "{secret}";\n'
+            f"    algorithm hmac-sha512;\n"
+            f"}};\n"
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_path = pathlib.Path(tmpdir) / "dup_algo.key"
+            key_path.write_text(content)
+            with pytest.raises(Exception):
+                dns.tsigkeyring.from_file(key_path)
 
     def test_to_text_long_secret(self):
         """a secret longer than one base64 line stays a single base64 token"""
