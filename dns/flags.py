@@ -21,6 +21,16 @@ import enum
 from typing import Any
 
 import dns._text_util
+import dns.exception
+
+
+class UnknownFlag(KeyError, dns.exception.DNSException):
+    """A DNS flag is unknown.
+
+    It is also a ``KeyError`` for backwards compatibility, as unknown
+    flags used to raise the ``KeyError`` from the enum lookup.
+    """
+
 
 # Standard DNS flags
 
@@ -73,7 +83,10 @@ def _from_text(text: str, enum_class: Any) -> int:
                 raise ValueError(f"flag bit out of range: {token}")
             flags |= 1 << value
         else:
-            flags |= enum_class[token]
+            try:
+                flags |= enum_class[token]
+            except KeyError:
+                raise UnknownFlag(token) from None
     return flags
 
 
@@ -101,6 +114,7 @@ def from_text(text: str) -> int:
     """Convert a space-separated list of flag text values into a flags
     value.
 
+    :raises dns.flags.UnknownFlag: If a flag is unknown.
     :rtype: int
     """
 
@@ -122,6 +136,7 @@ def edns_from_text(text: str) -> int:
     """Convert a space-separated list of EDNS flag text values into a EDNS
     flags value.
 
+    :raises dns.flags.UnknownFlag: If a flag is unknown.
     :rtype: int
     """
 

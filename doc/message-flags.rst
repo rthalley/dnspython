@@ -21,6 +21,8 @@ Header Flags
 .. autodata:: dns.flags.AD
 .. autodata:: dns.flags.CD
 
+.. autoexception:: dns.flags.UnknownFlag
+
 .. autofunction:: dns.flags.from_text
 .. autofunction:: dns.flags.to_text
               
