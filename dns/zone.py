@@ -838,7 +838,10 @@ class Zone(dns.transaction.TransactionManager):
         self,
         hash_algorithm: DigestHashAlgorithm,
         scheme: DigestScheme = DigestScheme.SIMPLE,
+        txn: dns.transaction.Transaction | None = None,
     ) -> bytes:
+        """Compute digest bytes for the zone according to the specified scheme and hash algorithm."""
+
         hashinfo = _digest_hashers.get(hash_algorithm)
         if not hashinfo:
             raise UnsupportedDigestHashAlgorithm
@@ -851,7 +854,15 @@ class Zone(dns.transaction.TransactionManager):
             assert self.origin is not None
             origin_name = self.origin
         hasher = hashinfo()
-        for name, node in sorted(self.items()):
+        nodes: Iterable[tuple[dns.name.Name, dns.node.Node | None]]
+        if txn:
+            nodes = ((name, txn.get_node(name)) for name in txn.iterate_names())
+        else:
+            nodes = self.items()
+        for name, node in sorted(nodes, key=lambda item: item[0]):
+            if node is None:  # pragma: no cover
+                # iterate_names() only returns names that exist.
+                continue
             rrnamebuf = name.to_digestable(self.origin)
             for rdataset in sorted(node, key=lambda rds: (rds.rdtype, rds.covers)):
                 if name == origin_name and dns.rdatatype.ZONEMD in (
@@ -872,17 +883,50 @@ class Zone(dns.transaction.TransactionManager):
         self,
         hash_algorithm: DigestHashAlgorithm,
         scheme: DigestScheme = DigestScheme.SIMPLE,
+        txn: dns.transaction.Transaction | None = None,
     ) -> dns.rdtypes.ANY.ZONEMD.ZONEMD:
-        serial = self.get_soa().serial
-        digest = self._compute_digest(hash_algorithm, scheme)
+        """Compute a ZONEMD record for the zone (RFC 8976).
+
+        The apex ZONEMD RRset and the RRSIGs covering it are not part of the
+        digest.
+
+        :param hash_algorithm: The hash algorithm to use.
+        :type hash_algorithm: :py:class:`dns.zonetypes.DigestHashAlgorithm`
+        :param scheme: The digest scheme to use.
+        :type scheme: :py:class:`dns.zonetypes.DigestScheme`
+        :param txn: If not ``None``, compute the digest of the zone contents
+            as seen by this transaction, including its uncommitted changes,
+            instead of the committed zone.
+        :type txn: :py:class:`dns.transaction.Transaction` or ``None``
+        :raises dns.zone.UnsupportedDigestHashAlgorithm: if the hash algorithm
+            is not supported.
+        :raises dns.zone.UnsupportedDigestScheme: if the scheme is not
+            supported.
+        :raises dns.zone.NoSOA: if there is no SOA RRset.
+        :rtype: :py:class:`dns.rdtypes.ANY.ZONEMD.ZONEMD`
+        """
+
+        serial = self.get_soa(txn).serial
+        digest = self._compute_digest(hash_algorithm, scheme, txn)
         return dns.rdtypes.ANY.ZONEMD.ZONEMD(
             self.rdclass, dns.rdatatype.ZONEMD, serial, scheme, hash_algorithm, digest
         )
 
     def verify_digest(
-        self, zonemd: dns.rdtypes.ANY.ZONEMD.ZONEMD | None = None
+        self,
+        zonemd: dns.rdtypes.ANY.ZONEMD.ZONEMD | None = None,
     ) -> None:
+        """Verify the digest of the zone against the provided ZONEMD record or the ZONEMD RRset in the zone.
+
+        :param zonemd: The ZONEMD record to verify against. If ``None``, the ZONEMD RRset in the zone is used.
+        :type zonemd: :py:class:`dns.rdtypes.ANY.ZONEMD.ZONEMD` or ``None``
+        :raises dns.zone.DigestVerificationFailure: if the digest verification fails.
+        :raises dns.zone.NoDigest: if there is no ZONEMD RRset and no ZONEMD record is provided.
+        :raises dns.zone.NoSOA: if there is no SOA RRset.
+        """
+
         digests: dns.rdataset.Rdataset | list[dns.rdtypes.ANY.ZONEMD.ZONEMD]
+
         if zonemd:
             digests = [zonemd]
         else:

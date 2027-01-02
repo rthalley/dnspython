@@ -8,6 +8,7 @@ import dns.rdata
 import dns.rdataset
 import dns.rrset
 import dns.zone
+import dns.zonetypes
 
 
 class ZoneDigestTestCase(unittest.TestCase):
@@ -143,6 +144,40 @@ class ZoneDigestTestCase(unittest.TestCase):
             else:
                 with self.assertRaises(dns.zone.DigestVerificationFailure):
                     zone.verify_digest(rr)
+
+    def test_zonemd_compute_in_transaction(self):
+        # A digest computed in a writer sees the uncommitted changes, and
+        # matches the digest of the committed zone.
+        for relativize in (True, False):
+            zone = dns.zone.from_text(
+                self.simple_example, origin="example", relativize=relativize
+            )
+            committed = zone.compute_digest(dns.zonetypes.DigestHashAlgorithm.SHA384)
+            with zone.writer() as txn:
+                self.assertEqual(
+                    zone.compute_digest(
+                        dns.zonetypes.DigestHashAlgorithm.SHA384, txn=txn
+                    ),
+                    committed,
+                )
+                txn.add(
+                    "ns3.example.", 3600, dns.rdata.from_text("IN", "A", "10.0.0.3")
+                )
+                txn.update_serial()
+                in_txn = zone.compute_digest(
+                    dns.zonetypes.DigestHashAlgorithm.SHA384, txn=txn
+                )
+                self.assertNotEqual(in_txn, committed)
+                self.assertEqual(in_txn.serial, committed.serial + 1)
+                # The committed zone is unchanged until the commit.
+                self.assertEqual(
+                    zone.compute_digest(dns.zonetypes.DigestHashAlgorithm.SHA384),
+                    committed,
+                )
+            self.assertEqual(
+                zone.compute_digest(dns.zonetypes.DigestHashAlgorithm.SHA384),
+                in_txn,
+            )
 
     def test_zonemd_no_digest(self):
         zone = dns.zone.from_text(self.simple_example, origin="example")
