@@ -697,6 +697,20 @@ def test_axfr_answers_after_final_soa():
     with dns.xfr.Inbound(z, dns.rdatatype.AXFR) as xfr:
         with pytest.raises(dns.exception.FormError):
             xfr.process_message(m)
+    # The refusal has to leave the zone untouched; the final SOA must
+    # not commit before the answers after it have been checked.
+    assert z == dns.versioned.Zone("example.")
+
+
+def test_ixfr_answers_after_final_soa():
+    z = dns.zone.from_text(base, "example.", zone_factory=dns.versioned.Zone)
+    m = dns.message.from_text(
+        ixfr + "ns9 3600 IN A 10.0.0.9\n", origin=z.origin, one_rr_per_rrset=True
+    )
+    with dns.xfr.Inbound(z, dns.rdatatype.IXFR, serial=1) as xfr:
+        with pytest.raises(dns.exception.FormError):
+            xfr.process_message(m)
+    assert z == dns.zone.from_text(base, "example.")
 
 
 keyring = dns.tsigkeyring.from_text({"keyname.": "NjHwPsMKjdN++dOfE5iAiQ=="})
