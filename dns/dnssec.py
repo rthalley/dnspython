@@ -51,7 +51,9 @@ from dns.rdtypes.ANY.DS import DS
 from dns.rdtypes.ANY.NSEC import NSEC, Bitmap
 from dns.rdtypes.ANY.NSEC3PARAM import NSEC3PARAM
 from dns.rdtypes.ANY.RRSIG import RRSIG, sigtime_to_posixtime
+from dns.rdtypes.ANY.ZONEMD import ZONEMD
 from dns.rdtypes.dnskeybase import Flag
+from dns.zonetypes import DigestHashAlgorithm, DigestScheme
 
 PublicKey = Union[
     "GenericPublicKey",
@@ -977,6 +979,9 @@ def sign_zone(
     rrset_signer: RRsetSigner | None = None,
     policy: Policy | None = None,
     deterministic: bool = True,
+    digest: bool = False,
+    digest_scheme: DigestScheme = DigestScheme.SIMPLE,
+    digest_hash_algorithm: DigestHashAlgorithm = DigestHashAlgorithm.SHA384,
 ) -> None:
     """Sign zone.
 
@@ -1012,6 +1017,21 @@ def sign_zone(
     :param deterministic: If ``True`` (the default), use deterministic
         (reproducible) signatures when supported. Currently affects ECDSA.
     :type deterministic: bool
+    :param digest: If ``True``, add a ZONEMD record with the digest of the
+        signed zone (RFC 8976), and sign it.  An existing apex ZONEMD record
+        with the same scheme and hash algorithm is replaced; ZONEMD records
+        with other schemes or hash algorithms are kept as they are.
+    :type digest: bool
+    :param digest_scheme: The digest scheme to use if *digest* is ``True``.
+        Defaults to ``DigestScheme.SIMPLE``.
+    :type digest_scheme: :py:class:`dns.zonetypes.DigestScheme`
+    :param digest_hash_algorithm: The digest hash algorithm to use if *digest*
+        is ``True``.  Defaults to ``DigestHashAlgorithm.SHA384``.
+    :type digest_hash_algorithm: :py:class:`dns.zonetypes.DigestHashAlgorithm`
+    :raises dns.zone.UnsupportedDigestScheme: if *digest* is ``True`` and the
+        scheme is not supported.  The zone is not changed.
+    :raises dns.zone.UnsupportedDigestHashAlgorithm: if *digest* is ``True``
+        and the hash algorithm is not supported.  The zone is not changed.
     """
 
     ksks = []
@@ -1056,20 +1076,76 @@ def sign_zone(
 
         if nsec3:
             raise NotImplementedError("Signing with NSEC3 not yet implemented")
-        else:
-            _rrset_signer = rrset_signer or functools.partial(
-                default_rrset_signer,
-                signer=_apex_name(zone),
-                ksks=ksks,
-                zsks=zsks,
-                inception=inception,
-                expiration=expiration,
-                lifetime=lifetime,
-                policy=policy,
-                origin=zone.origin,
-                deterministic=deterministic,
+
+        zonemd_ttl: int | None = None
+        if digest:
+            # RFC 8976 section 3: add a placeholder ZONEMD before signing, so
+            # that it is listed in the apex NSEC type bitmap.  Computing it
+            # now also rejects an unsupported scheme or hash algorithm before
+            # the zone is changed, and gives the placeholder the right serial
+            # and digest length.
+            placeholder = zone.compute_digest(
+                digest_hash_algorithm, digest_scheme, txn=_txn
             )
-            return _sign_zone_nsec(zone, _txn, _rrset_signer)
+            zonemd_ttl = _remove_zonemd(zone, _txn, placeholder)
+            _txn.add(zone.origin, zonemd_ttl, placeholder)
+
+        _rrset_signer = rrset_signer or functools.partial(
+            default_rrset_signer,
+            signer=_apex_name(zone),
+            ksks=ksks,
+            zsks=zsks,
+            inception=inception,
+            expiration=expiration,
+            lifetime=lifetime,
+            policy=policy,
+            origin=zone.origin,
+            deterministic=deterministic,
+        )
+        _sign_zone_nsec(zone, _txn, _rrset_signer)
+
+        if digest:
+            # The apex ZONEMD RRset and its RRSIGs are not part of the digest,
+            # so the digest of the signed zone can now be computed, and only
+            # the ZONEMD RRset needs to be signed again.
+            zonemd = zone.compute_digest(digest_hash_algorithm, digest_scheme, txn=_txn)
+            _remove_zonemd(zone, _txn, zonemd)
+            _txn.add(zone.origin, zonemd_ttl, zonemd)
+            _txn.delete(zone.origin, dns.rdatatype.RRSIG, dns.rdatatype.ZONEMD)
+            zonemd_rdataset = _txn.get(zone.origin, dns.rdatatype.ZONEMD)
+            assert zonemd_rdataset is not None
+            _rrset_signer(
+                _txn,
+                dns.rrset.from_rdata(
+                    _apex_name(zone), zonemd_rdataset.ttl, *zonemd_rdataset
+                ),
+            )
+
+
+def _remove_zonemd(
+    zone: dns.zone.Zone,
+    txn: dns.transaction.Transaction,
+    zonemd: ZONEMD,
+) -> int:
+    """Remove the apex ZONEMD records with the scheme and hash algorithm of
+    *zonemd*, keeping any others, and return the TTL to use for *zonemd*.
+
+    The TTL is that of the existing ZONEMD RRset, or the SOA TTL if there is
+    none.
+    """
+    assert zone.origin is not None
+    rdataset = txn.get(zone.origin, dns.rdatatype.ZONEMD)
+    if rdataset is None:
+        soa_rdataset = txn.get(zone.origin, dns.rdatatype.SOA)
+        assert soa_rdataset is not None  # compute_digest() raised NoSOA otherwise
+        return soa_rdataset.ttl
+    for rdata in rdataset:
+        if (rdata.scheme, rdata.hash_algorithm) == (
+            zonemd.scheme,
+            zonemd.hash_algorithm,
+        ):
+            txn.delete(zone.origin, rdata)
+    return rdataset.ttl
 
 
 def _sign_zone_nsec(

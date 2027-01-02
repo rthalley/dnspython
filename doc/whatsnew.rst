@@ -6,6 +6,8 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Add support for ZONEMD digests in DNSSEC signing.
+
 * ``dns.query.inbound_xfr()`` and ``dns.asyncquery.inbound_xfr()`` have a new
   *transaction_setup* parameter, e.g. to limit the number of changes with a
   ``dns.transaction.TransactionLimiter``.

@@ -36,6 +36,7 @@ import dns.rdtypes.ANY.DS
 import dns.rrset
 import dns.zone
 from dns.rdtypes.dnskeybase import Flag
+from dns.zonetypes import DigestHashAlgorithm, DigestScheme
 
 from .keys import test_dnskeys
 
@@ -1362,10 +1363,15 @@ class DNSSECMiscTestCase(unittest.TestCase):
         # Allow a little slop in case the clock ticks.
         self.assertTrue(time.time() - a_rrsig.inception <= 2)
 
-    def do_test_sign_zone(self, relativize):
-        zone = dns.zone.from_text(
-            test_zone_sans_nsec, "example.", relativize=relativize
-        )
+    def do_test_sign_zone(
+        self,
+        zone_text: str,
+        relativize: bool,
+        digest: bool = False,
+        digest_scheme: DigestScheme = DigestScheme.SIMPLE,
+        digest_hash_algorithm: DigestHashAlgorithm = DigestHashAlgorithm.SHA384,
+    ) -> dns.zone.Zone:
+        zone = dns.zone.from_text(zone_text, "example.", relativize=relativize)
 
         algorithm = dns.dnssec.Algorithm.ED25519
         lifetime = 3600
@@ -1392,9 +1398,13 @@ class DNSSECMiscTestCase(unittest.TestCase):
                 txn=txn,
                 keys=keys,
                 lifetime=lifetime,
+                digest=digest,
+                digest_scheme=digest_scheme,
+                digest_hash_algorithm=digest_hash_algorithm,
             )
 
         print(zone.to_text())
+
         rrsigs = set(
             [
                 (str(name.derelativize(zone.origin)), rdataset.covers)
@@ -1402,7 +1412,10 @@ class DNSSECMiscTestCase(unittest.TestCase):
                 if rdataset.rdtype == dns.rdatatype.RRSIG
             ]
         )
-        self.assertEqual(rrsigs, test_zone_rrsigs)
+        expected_rrsigs = set(test_zone_rrsigs)
+        if digest:
+            expected_rrsigs.add(("example.", dns.rdatatype.ZONEMD))
+        self.assertEqual(rrsigs, expected_rrsigs)
 
         signers = set(
             [
@@ -1425,11 +1438,109 @@ class DNSSECMiscTestCase(unittest.TestCase):
             else:
                 self.assertEqual(key_tag, dns.dnssec.key_id(zsk_dnskey))
 
+        if digest:
+            zone.verify_digest()
+            assert zone.origin is not None
+            zonemd = zone.get_rrset(zone.origin, dns.rdatatype.ZONEMD)
+            assert zonemd is not None
+            self.assertIn(
+                (DigestScheme.SIMPLE, digest_hash_algorithm),
+                [(rdata.scheme, rdata.hash_algorithm) for rdata in zonemd],
+            )
+            # The ZONEMD RRset has exactly one RRSIG (from the ZSK), and it
+            # validates.  Validate an absolute copy of the zone, so that the
+            # check is the same for relativized zones.
+            zonemd_rrsig = zone.get_rrset(
+                zone.origin, dns.rdatatype.RRSIG, dns.rdatatype.ZONEMD
+            )
+            assert zonemd_rrsig is not None
+            self.assertEqual(len(zonemd_rrsig), 1)
+            absolute = dns.zone.from_text(
+                zone.to_text(relativize=False, want_origin=True), relativize=False
+            )
+            assert absolute.origin is not None
+            abs_zonemd = absolute.get_rrset(absolute.origin, dns.rdatatype.ZONEMD)
+            abs_rrsig = absolute.get_rrset(
+                absolute.origin, dns.rdatatype.RRSIG, dns.rdatatype.ZONEMD
+            )
+            abs_dnskey = absolute.get_rrset(absolute.origin, dns.rdatatype.DNSKEY)
+            assert abs_zonemd is not None and abs_rrsig is not None
+            assert abs_dnskey is not None
+            dns.dnssec.validate(abs_zonemd, abs_rrsig, {absolute.origin: abs_dnskey})
+            # The apex NSEC type bitmap lists ZONEMD.
+            nsec = zone.get_rdataset(zone.origin, dns.rdatatype.NSEC)
+            assert nsec is not None
+            self.assertIn("ZONEMD", nsec[0].to_text().split())
+
+        return zone
+
     def test_sign_zone_absolute(self):
-        self.do_test_sign_zone(False)
+        self.do_test_sign_zone(test_zone_sans_nsec, relativize=False)
 
     def test_sign_zone_relative(self):
-        self.do_test_sign_zone(True)
+        self.do_test_sign_zone(test_zone_sans_nsec, relativize=True)
+
+    def test_sign_zone_digest(self):
+        self.do_test_sign_zone(test_zone_sans_nsec, relativize=False, digest=True)
+
+    def test_sign_zone_digest_relative(self):
+        self.do_test_sign_zone(test_zone_sans_nsec, relativize=True, digest=True)
+
+    def test_sign_zone_digest_sha512(self):
+        self.do_test_sign_zone(
+            test_zone_sans_nsec,
+            relativize=False,
+            digest=True,
+            digest_hash_algorithm=DigestHashAlgorithm.SHA512,
+        )
+
+    def test_sign_zone_digest_replaces_existing(self):
+        # A stale SIMPLE/SHA384 ZONEMD is replaced; the SHA512 one is kept.
+        sha384 = "00" * 48
+        sha512 = "00" * 64
+        zone_text = (
+            test_zone_sans_nsec
+            + f"example. 300 IN ZONEMD 1 1 1 {sha384}\n"
+            + f"example. 300 IN ZONEMD 1 1 2 {sha512}\n"
+        )
+        zone = self.do_test_sign_zone(
+            zone_text,
+            relativize=False,
+            digest=True,
+            digest_hash_algorithm=DigestHashAlgorithm.SHA384,
+        )
+        assert zone.origin is not None
+        zonemd = zone.get_rdataset(zone.origin, dns.rdatatype.ZONEMD)
+        assert zonemd is not None
+        self.assertEqual(zonemd.ttl, 300)
+        by_algorithm = {rdata.hash_algorithm: rdata for rdata in zonemd}
+        self.assertEqual(
+            set(by_algorithm),
+            {DigestHashAlgorithm.SHA384, DigestHashAlgorithm.SHA512},
+        )
+        self.assertEqual(len(zonemd), 2)
+        self.assertNotEqual(
+            by_algorithm[DigestHashAlgorithm.SHA384].digest.hex(), sha384
+        )
+        self.assertEqual(by_algorithm[DigestHashAlgorithm.SHA512].digest.hex(), sha512)
+        self.assertEqual(by_algorithm[DigestHashAlgorithm.SHA384].serial, 1)
+
+    def test_sign_zone_digest_unsupported(self):
+        zone = dns.zone.from_text(test_zone_sans_nsec, "example.", relativize=False)
+        before = zone.to_text()
+        private_key = ed25519.Ed25519PrivateKey.generate()
+        dnskey = dns.dnssec.make_dnskey(
+            public_key=private_key.public_key(),
+            algorithm=dns.dnssec.Algorithm.ED25519,
+        )
+        with self.assertRaises(dns.zone.UnsupportedDigestHashAlgorithm):
+            dns.dnssec.sign_zone(
+                zone,
+                keys=[(private_key, dnskey)],
+                digest=True,
+                digest_hash_algorithm=DigestHashAlgorithm.make(240),
+            )
+        self.assertEqual(zone.to_text(), before)
 
     def test_sign_zone_nsec_null_signer(self):
         def rrset_signer(
