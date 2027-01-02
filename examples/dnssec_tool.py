@@ -150,6 +150,35 @@ def add_zone_digest(
     )
 
 
+@app.command(name="verify-zone-digest")
+def verify_zone_digest(
+    zonefile: Path,
+    origin: str | None = None,
+) -> None:
+    """Verify digest of DNS zone."""
+
+    zone = dns.zone.from_file(zonefile, origin=origin, relativize=False)
+    if zone is None:
+        raise ValueError(f"Failed to load zone from file {zonefile}")
+
+    errors = 0
+
+    for zonemd_rdata in zone.find_rdataset(zone.origin, "ZONEMD"):
+        try:
+            zone.verify_digest(zonemd_rdata)
+            print(
+                f"Verified {zonemd_rdata.scheme.name}/{zonemd_rdata.hash_algorithm.name}: {zonemd_rdata}"
+            )
+        except dns.zone.DigestVerificationFailure:
+            print(
+                f"Failed to verify {zonemd_rdata.scheme.name}/{zonemd_rdata.hash_algorithm.name}: {zonemd_rdata}"
+            )
+            errors += 1
+
+    if errors > 0:
+        sys.exit(1)
+
+
 @app.command(name="bind-to-jwk")
 def convert_bind_to_jwk(keyfile: Path) -> None:
     """Convert a BIND-style key to a JWK."""
