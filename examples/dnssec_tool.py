@@ -114,8 +114,8 @@ def sign_zone(
                 else None
             ),
             digest=digest,
-            digest_scheme=digest_scheme if digest else None,
-            digest_hash_algorithm=digest_hash_algorithm if digest else None,
+            digest_scheme=digest_scheme,
+            digest_hash_algorithm=digest_hash_algorithm,
         )
 
     zone.to_file(
