@@ -52,6 +52,7 @@ from dns.rdtypes.ANY.NSEC import NSEC, Bitmap
 from dns.rdtypes.ANY.NSEC3PARAM import NSEC3PARAM
 from dns.rdtypes.ANY.RRSIG import RRSIG, sigtime_to_posixtime
 from dns.rdtypes.dnskeybase import Flag
+from dns.zonetypes import DigestHashAlgorithm, DigestScheme
 
 PublicKey = Union[
     "GenericPublicKey",
@@ -977,6 +978,9 @@ def sign_zone(
     rrset_signer: RRsetSigner | None = None,
     policy: Policy | None = None,
     deterministic: bool = True,
+    digest: bool = False,
+    digest_scheme: DigestScheme = DigestScheme.SIMPLE,
+    digest_hash_algorithm: DigestHashAlgorithm = DigestHashAlgorithm.SHA384,
 ) -> None:
     """Sign zone.
 
@@ -1012,6 +1016,12 @@ def sign_zone(
     :param deterministic: If ``True`` (the default), use deterministic
         (reproducible) signatures when supported. Currently affects ECDSA.
     :type deterministic: bool
+    :param digest: If ``True``, compute and add a zone digest.
+    :type digest: bool
+    :param digest_scheme: The digest scheme to use if *digest* is ``True``. Defaults to ``DigestScheme.SIMPLE``.
+    :type digest_scheme: :py:class:`DigestScheme`
+    :param digest_hash_algorithm: The digest hash algorithm to use if *digest* is ``True``. Defaults to ``DigestHashAlgorithm.SHA384``.
+    :type digest_hash_algorithm: :py:class:`DigestHashAlgorithm`
     """
 
     ksks = []

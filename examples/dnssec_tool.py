@@ -75,6 +75,9 @@ def sign_zone(
     lifetime: int | None = 3600,
     output: Path | None = None,
     nsec3: bool = False,
+    digest: bool = False,
+    digest_scheme: DigestSchemeStr = "SIMPLE",  # pyright: ignore[reportInvalidTypeForm]
+    digest_algorithm: DigestHashAlgorithmStr = "SHA384",  # pyright: ignore[reportInvalidTypeForm]
 ) -> None:
     """Sign a DNS zone with the provided KSK and ZSK keys."""
 
@@ -83,6 +86,8 @@ def sign_zone(
         raise ValueError(f"Failed to load zone from file {zonefile}")
 
     signing_keys: list[tuple[GenericPrivateKey, DNSKEY]] = []
+    digest_scheme = DigestScheme[digest_scheme.upper()]
+    digest_hash_algorithm = DigestHashAlgorithm[digest_algorithm.upper()]
 
     for keyfile in keys:
         key = read_key(keyfile)
@@ -108,6 +113,9 @@ def sign_zone(
                 if nsec3
                 else None
             ),
+            digest=digest,
+            digest_scheme=digest_scheme if digest else None,
+            digest_hash_algorithm=digest_hash_algorithm if digest else None,
         )
 
     zone.to_file(
@@ -142,7 +150,16 @@ def add_zone_digest(
         else:
             raise ValueError(f"Failed to get SOA record for zone {zone.origin}")
 
+    zonemd_rdataset = zone.find_rdataset(zone.origin, "ZONEMD")
+
     with zone.writer() as txn:
+        # Remove existing ZONEMD records with the same scheme and hash algorithm before adding the new one
+        for rdata in zonemd_rdataset:
+            if (
+                rdata.scheme.name == zone_digest.scheme.name
+                and rdata.hash_algorithm.name == zone_digest.hash_algorithm.name
+            ):
+                txn.delete(zone.origin, rdata)
         txn.add(zone.origin, ttl, zone_digest)
 
     zone.to_file(

@@ -1362,7 +1362,7 @@ class DNSSECMiscTestCase(unittest.TestCase):
         # Allow a little slop in case the clock ticks.
         self.assertTrue(time.time() - a_rrsig.inception <= 2)
 
-    def do_test_sign_zone(self, relativize):
+    def do_test_sign_zone(self, relativize: bool, digest: bool = False):
         zone = dns.zone.from_text(
             test_zone_sans_nsec, "example.", relativize=relativize
         )
@@ -1392,9 +1392,11 @@ class DNSSECMiscTestCase(unittest.TestCase):
                 txn=txn,
                 keys=keys,
                 lifetime=lifetime,
+                digest=digest,
             )
 
         print(zone.to_text())
+
         rrsigs = set(
             [
                 (str(name.derelativize(zone.origin)), rdataset.covers)
@@ -1425,11 +1427,18 @@ class DNSSECMiscTestCase(unittest.TestCase):
             else:
                 self.assertEqual(key_tag, dns.dnssec.key_id(zsk_dnskey))
 
+        if digest:
+            for zonemd_rdata in zone.find_rdataset(zone.origin, "ZONEMD"):
+                zone.verify_digest(zonemd_rdata)
+
     def test_sign_zone_absolute(self):
-        self.do_test_sign_zone(False)
+        self.do_test_sign_zone(relativize=False)
 
     def test_sign_zone_relative(self):
-        self.do_test_sign_zone(True)
+        self.do_test_sign_zone(relativize=True)
+
+    def test_sign_zone_digest(self):
+        self.do_test_sign_zone(relativize=False, digest=True)
 
     def test_sign_zone_nsec_null_signer(self):
         def rrset_signer(
